@@ -132,8 +132,7 @@ async function resolveVehicleShiftIndependent(pool, { username = '', driverId = 
        FROM   driver_vehicle_assignments dva
        JOIN   vehicles v ON v.id = dva.vehicle_id AND v.is_deleted = FALSE
        WHERE  dva.driver_id = ? AND dva.is_active = TRUE
-       GROUP  BY v.id, v.plate_no
-       LIMIT  50`,
+       GROUP  BY v.id, v.plate_no`,
       [driverId]
     );
     if (linked.length === 1) {

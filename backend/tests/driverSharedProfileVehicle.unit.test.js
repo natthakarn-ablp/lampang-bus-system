@@ -13,7 +13,10 @@ function makePool(relational) {
   const calls = [];
   const query = jest.fn(async (sql, params) => {
     calls.push({ sql, params });
-    if (/driver_vehicle_assignments dva/.test(sql)) return [relational];
+    if (/driver_vehicle_assignments dva/.test(sql)) {
+      const limit = sql.match(/LIMIT\s+(\d+)/i);
+      return [limit ? relational.slice(0, Number(limit[1])) : relational];
+    }
     return [[]];
   });
   return { query, calls };
@@ -62,6 +65,19 @@ describe('linked driver with several active vehicles — resolve by the plate lo
   test('two assigned vehicles with the same normalized plate are still ambiguous', async () => {
     const dup = [{ vehicle_id: 'V-1', plate_no: 'นข 1 ลำปาง' }, { vehicle_id: 'V-2', plate_no: 'นข-1-ลำปาง' }];
     await expect(getDriverVehicle(makePool(dup), { username: 'นข 1 ลำปาง', driver_id: 5 }))
+      .rejects.toMatchObject({ errors: [{ code: 'MULTIPLE_ACTIVE_DRIVER_ASSIGNMENTS' }] });
+  });
+
+  test('an assigned vehicle beyond the first fifty still resolves', async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => ({ vehicle_id: `V-${i}`, plate_no: `TEST ${i}` }));
+    const result = await getDriverVehicle(makePool(rows), { username: 'TEST 50', driver_id: 7 });
+    expect(result.vehicle_id).toBe('V-50');
+  });
+
+  test('a matching duplicate beyond the first fifty still rejects ambiguity', async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => ({ vehicle_id: `V-${i}`, plate_no: `TEST ${i}` }));
+    rows.push({ vehicle_id: 'V-duplicate', plate_no: 'TEST-0' });
+    await expect(getDriverVehicle(makePool(rows), { username: 'TEST 0', driver_id: 7 }))
       .rejects.toMatchObject({ errors: [{ code: 'MULTIPLE_ACTIVE_DRIVER_ASSIGNMENTS' }] });
   });
 

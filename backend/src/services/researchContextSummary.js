@@ -1,7 +1,9 @@
 'use strict';
 
+const { toBangkokDate } = require('../utils/thaiTime');
+
 function day(value, delta = 0) {
-  return new Date(Date.parse(`${value}T00:00:00Z`) + delta * 86400000).toISOString().slice(0, 10);
+  return toBangkokDate(Date.parse(`${value}T00:00:00+07:00`) + delta * 86400000);
 }
 
 // Missing retained rows never become invented zero journeys or zero schools.

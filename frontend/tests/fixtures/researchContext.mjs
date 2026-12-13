@@ -1,0 +1,17 @@
+// Invented aggregate counts only; shared by runtime captures and browser tests.
+export function researchContextFixture({ from = '2026-09-22', to = '2026-12-13', affiliationId = null } = {}) {
+  return {
+    observed_at: '2026-12-13T06:50:00Z', from, to, affiliation_id: affiliationId,
+    affiliations: [{ id: 'AFF001', name: 'สังกัดตัวอย่างหนึ่ง' }, { id: 'AFF002', name: 'สังกัดตัวอย่างสอง' }],
+    formal_c4_ready: false, cutoff_verified: false, population_verified: false,
+    current: { schools: 18, students: 230, vehicles: 32, without_vehicle: 4, unavailable_vehicle: 1, driver_profiles: 23, parent_profiles: 190 },
+    attendance: { bus: 140, self: 10, leave: 4, conflict: 1 },
+    weekly: [
+      { week_start: '2026-12-07', session: 'morning', schools_with_activity: 5, schools_with_bus: 4, bus: 70, self: 5, leave: 2, conflict: 1 },
+      { week_start: '2026-12-07', session: 'evening', schools_with_activity: 5, schools_with_bus: 4, bus: 70, self: 5, leave: 2, conflict: 0 },
+    ],
+    status_coverage: { first_date: '2026-11-13', last_date: '2026-12-11' },
+    emergencies: { linked_vehicle_total: 2, classification_verified: false },
+    participation: { total: 3, groups: [{ type: 'DATA_QUALITY', status: 'SUBMITTED', total: 3 }] },
+  };
+}

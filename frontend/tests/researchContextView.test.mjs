@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { c4Rows, displayCount, readResearchPreview, RESEARCH_START } from '../src/utils/researchContextView.mjs';
+import { researchContextFixture } from './fixtures/researchContext.mjs';
+
+test('incomplete success responses are not rendered as a blank or zero dataset', () => {
+  for (const value of [null, {}, { current: {} }, { ...researchContextFixture(), weekly: null }]) {
+    assert.throws(() => readResearchPreview(value), /ไม่ครบ/);
+  }
+  assert.equal(readResearchPreview(researchContextFixture()).formal_c4_ready, false);
+});
+
+test('zero is real data; absent or malformed counts are not zero', () => {
+  assert.equal(displayCount(0), '0');
+  for (const value of [null, undefined, '', '0', NaN, -1]) assert.equal(displayCount(value), 'ยังยืนยันไม่ได้');
+});
+
+test('keeps the nine C4 items and the approved distinctions', () => {
+  const rows = c4Rows({ current: { schools: 0, driver_profiles: 2 }, attendance: { bus: 3, self: 1, leave: 2, conflict: 1 } });
+  assert.deepEqual(rows.map(row => row.id), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.match(rows[0].value, /0 ระเบียน/);
+  assert.match(rows[1].value, /ยังยืนยันไม่ได้/);
+  assert.match(rows[3].note, /ไม่ใช่จำนวนบุคคล/);
+  assert.match(rows[4].title, /ขึ้น–ลงรถ/);
+  assert.match(rows[5].value, /ขึ้นรถ 3.*มาเอง\/กลับเอง 1.*ลา 2.*ขัดกัน 1/);
+  assert.match(rows[6].note, /ไม่อ่านรายละเอียด/);
+  assert.match(rows[7].note, /ไม่ส่งรายชื่อ/);
+  assert.equal(RESEARCH_START, '2026-09-22');
+});

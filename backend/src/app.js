@@ -9,6 +9,7 @@ const { routeLatencyMiddleware } = require('./services/routeLatency.service');
 
 const env = require('./config/env');
 const errorHandler = require('./middleware/errorHandler');
+const { pool } = require('./config/database');
 const { createUserKeyedLimiter, GLOBAL_API_BUDGET, REPORT_EXPORT_BUDGET } = require('./middleware/rateLimiters');
 const { getBuildInfo, pingDatabaseWithTimeout, getEnvironment } = require('./utils/health');
 const authRoutes   = require('./routes/auth.routes');
@@ -193,6 +194,7 @@ app.use('/api/verification', require('./routes/verification.routes'));
 app.use('/api/certification', require('./routes/certification.routes'));
 app.use('/api/parent',    require('./routes/parent.routes'));
 app.use('/api/line',      require('./routes/line.routes'));
+app.use('/api/admin/research-context', require('./routes/researchContext.routes')(pool));
 app.use('/api/admin',     require('./routes/admin.routes'));
 
 // `/api/visits/track` is public and unauthenticated by design (aggregate

@@ -18,12 +18,12 @@ function readCollapsed() {
   }
 }
 
-export default function Layout({ children, bottomNav = null }) {
+export default function Layout({ children, bottomNav = null, hideReleaseNotice = false }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const location = useLocation();
   const { user } = useAuth();
-  const showReleaseNotice = !/(^|\/)(emergency|emergencies)(\/|$)/.test(location.pathname);
+  const showReleaseNotice = !hideReleaseNotice && !/(^|\/)(emergency|emergencies)(\/|$)/.test(location.pathname);
 
   useEffect(() => {
     setDrawerOpen(false);

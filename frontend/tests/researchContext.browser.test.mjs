@@ -20,6 +20,11 @@ test('research view stays aggregate-only, applies explicit filters, and makes no
       assert.equal(await page.getByText('อัปเดตระบบ', { exact: false }).count(), 0);
       assert.equal(await page.getByRole('button', { name: /บันทึก snapshot|สร้าง baseline|JSON|CSV|Excel/i }).count(), 0);
       assert.equal(await page.getByText('รายการนักเรียน–วัน–รอบ แยกสถานะ', { exact: true }).count() > 0, true);
+      assert.equal(await page.getByRole('button', { name: 'ปกปิดค่าน้อยกว่า 5: เปิด', exact: true }).getAttribute('aria-pressed'), 'true');
+      await page.getByRole('heading', { name: 'กลุ่มตามงานวิจัยที่ยังรอทะเบียนรับรอง', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'รถตามข้อมูลที่บันทึกในระบบ — ค4 ข้อ 3', exact: true }).waitFor();
+      assert.equal(await page.getByText('รอเทียบทะเบียนทางการและรับรองการจับคู่สังกัด — ยังไม่ระบุจำนวน', { exact: true }).count(), 6);
+      assert.equal(await page.getByText('ความปลอดภัย', { exact: true }).count(), 0);
       assert.equal(reads.length, 1);
       await page.getByLabel('สังกัดในทะเบียนระบบ', { exact: true }).selectOption('AFF002');
       assert.equal(reads.length, 1, 'changing a filter must not claim it was applied');
@@ -46,6 +51,8 @@ test('empty, incomplete, and failed previews stay distinct and retry works', asy
       if (mode === 'incomplete') return route.fulfill({ json: { success: true, data: {} } });
       const data = researchContextFixture();
       data.weekly = []; data.status_coverage = { first_date: null, last_date: null };
+      data.by_affiliation = []; data.vehicle_groups = [];
+      data.leave_coverage = { first_date: null, last_date: null };
       data.attendance = { bus: null, self: 0, leave: 0, conflict: null };
       data.current = Object.fromEntries(Object.keys(data.current).map(key => [key, 0]));
       data.emergencies.linked_vehicle_total = 0;
@@ -61,6 +68,7 @@ test('empty, incomplete, and failed previews stay distinct and retry works', asy
     mode = 'empty';
     await page.getByRole('button', { name: /ลองใหม่/ }).click();
     await page.getByText('ไม่พบสถานะที่เก็บอยู่ในช่วงนี้', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'ปกปิดค่าน้อยกว่า 5: เปิด', exact: true }).click();
     assert.equal(await page.getByText('0 ระเบียนโรงเรียน', { exact: false }).count() > 0, true);
     assert.equal(await page.getByText('ขึ้นรถ ยังยืนยันไม่ได้', { exact: false }).count() > 0, true);
     await ctx.close();

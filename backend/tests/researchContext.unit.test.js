@@ -7,17 +7,20 @@ const createRouter = require('../src/routes/researchContext.routes');
 const { parseFilters, getResearchContext, TEST_SCHOOLS } = require('../src/services/researchContext.service');
 
 const valid = { from: '2026-11-13', to: '2026-12-12' };
-function database({ zero = false } = {}) {
+function database({ zero = false, vehicleRow = null, noWeekly = false } = {}) {
   const answers = [
     [{ id: 'AFF001', name: 'สังกัดตัวอย่าง', private_value: 'MUST_NOT_LEAVE' }],
     [{ total: zero ? 0 : '7', student_name: 'MUST_NOT_LEAVE' }],
     [{ total: zero ? 0 : '11', without_vehicle: 0, unavailable_vehicle: 1, vehicles: 2 }],
     [{ total: 2 }], [{ total: zero ? 0 : 8 }],
-    zero ? [] : [{ week_start: '2026-11-09', session: 'morning', schools_with_activity: '2', schools_with_bus: '1',
+    zero || noWeekly ? [] : [{ week_start: '2026-11-09', session: 'morning', schools_with_activity: '2', schools_with_bus: '1',
       bus: '3', self: '2', leave_count: '1', conflict: '1', student_id: 'MUST_NOT_LEAVE' }],
     [{ first_date: zero ? null : '2026-11-13', last_date: zero ? null : '2026-12-11' }],
     [{ total: zero ? 0 : 1 }],
     zero ? [] : [{ case_type: 'SAFETY_CONCERN', status: 'SUBMITTED', total: '2', body: 'MUST_NOT_LEAVE' }],
+    zero ? [] : [{ affiliation_id: 'AFF001', schools: 7, schools_with_students: 3, students: 11, without_vehicle: 0, vehicles: 2, school_name: 'MUST_NOT_LEAVE' }],
+    zero ? [] : [vehicleRow || { type: 'รถตู้', insurance: 'DATE_NOT_EXPIRED', inspection: 'PASSED_NOT_EXPIRED', total: 2, plate_no: 'MUST_NOT_LEAVE' }],
+    [{ first_date: zero ? null : '2026-11-02', last_date: zero ? null : '2026-12-11' }],
   ];
   return { query: jest.fn(async () => {
     const next = answers.shift();
@@ -55,7 +58,15 @@ describe('aggregate-only research preview', () => {
     expect(data.cutoff_verified).toBe(false);
     expect(data.population_verified).toBe(false);
     expect(JSON.stringify(data)).not.toMatch(/MUST_NOT_LEAVE|student_id|student_name|user_id|body|new_value|baseline|version/);
-    expect(db.query).toHaveBeenCalledTimes(9);
+    expect(db.query).toHaveBeenCalledTimes(12);
+    expect(data.by_affiliation[0]).toEqual({ affiliation_id: 'AFF001', name: 'สังกัดตัวอย่าง', schools: 7, schools_with_students: 3, students: 11, without_vehicle: 0, vehicles: 2 });
+    expect(data.vehicle_groups[0]).toEqual({ type: 'รถตู้', insurance: 'DATE_NOT_EXPIRED', inspection: 'PASSED_NOT_EXPIRED', total: 2 });
+    expect(data.leave_coverage.first_date).toBe('2026-11-02');
+    const vehicleSql = db.query.mock.calls[10][0];
+    expect(vehicleSql).toContain('ROW_NUMBER() OVER');
+    expect(vehicleSql).toContain('sh.rn = 1');
+    expect(vehicleSql).toContain('CASE WHEN sh.vehicle_id IS NOT NULL THEN sh.expiry_date ELSE le.expiry_date END');
+    expect(vehicleSql).not.toMatch(/owner_name|plate_no|detail/);
     for (const [sql] of db.query.mock.calls) expect(sql).toMatch(/^\s*(SELECT|WITH)\b/i);
     // Every pupil/school-derived query carries the scope values as bound args.
     for (const [, args] of db.query.mock.calls.slice(1)) {
@@ -74,7 +85,8 @@ describe('aggregate-only research preview', () => {
   test('keeps genuine zeros but leaves missing coverage unavailable', async () => {
     const data = await getResearchContext(database({ zero: true }), { ...valid, affiliationId: null });
     expect(data.current.schools).toBe(0);
-    expect(data.weekly).toEqual([]);
+    expect(data.weekly).toHaveLength(10);
+    expect(data.weekly.every(row => row.bus === null && row.self === null && row.record_state === 'NO_RETAINED_ROW')).toBe(true);
     expect(data.status_coverage).toEqual({ first_date: null, last_date: null });
     expect(data.attendance).toEqual({ bus: null, self: 0, leave: 0, conflict: null });
     expect(data.formal_c4_ready).toBe(false);
@@ -83,6 +95,20 @@ describe('aggregate-only research preview', () => {
     const db = database();
     await expect(getResearchContext(db, { ...valid, affiliationId: 'UNKNOWN' })).rejects.toThrow('ไม่พบสังกัด');
     expect(db.query).toHaveBeenCalledTimes(1);
+  });
+  test('does not leak arbitrary vehicle text or assume unfamiliar insurance/inspection codes', async () => {
+    const data = await getResearchContext(database({ vehicleRow: { type: 'MUST_NOT_LEAVE',
+      insurance: 'MUST_NOT_LEAVE', inspection: 'MUST_NOT_LEAVE', total: '2' } }), { ...valid, affiliationId: null });
+    expect(data.vehicle_groups).toEqual([{ type: 'UNCLASSIFIED', insurance: 'UNKNOWN', inspection: 'UNKNOWN', total: 2 }]);
+    expect(JSON.stringify(data)).not.toContain('MUST_NOT_LEAVE');
+  });
+  test('a selected period before the retained BUS source is unknown rather than zero', async () => {
+    const data = await getResearchContext(database({ noWeekly: true }), { from: '2026-09-22', to: '2026-10-01', affiliationId: null });
+    expect(data.attendance.bus).toBeNull();
+    expect(data.attendance.conflict).toBeNull();
+    expect(data.weekly.every(row => row.bus === null && row.record_state === 'NO_RETAINED_ROW')).toBe(true);
+    expect(data.weekly[0].period_from).toBe('2026-09-22');
+    expect(data.weekly.at(-1).period_to).toBe('2026-10-01');
   });
   test('missing aggregate input and SQL failure are errors, never plausible zero results', async () => {
     const db = database();

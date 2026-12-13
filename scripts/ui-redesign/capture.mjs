@@ -22,6 +22,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { researchContextFixture } from '../../frontend/tests/fixtures/researchContext.mjs';
 import { createRequire } from 'node:module';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1204,6 +1205,10 @@ function mockFor(url, scenario, user) {
   const set = SCENARIOS[scenario] || SCENARIOS.normal;
   try {
     const u = new URL(url);
+    if (u.pathname === '/api/admin/research-context') {
+      return { data: researchContextFixture({ from: u.searchParams.get('from') || undefined,
+        to: u.searchParams.get('to') || undefined, affiliationId: u.searchParams.get('affiliation_id') }) };
+    }
     if (['restore-pupil', 'restore-from-add'].includes(scenario) && u.pathname === '/api/school/students' && u.searchParams.get('only_deleted') === '1') {
       return { data: [{ id: 502, student_code: 'T502', prefix: 'เด็กหญิง', first_name: 'ตัวอย่าง', last_name: 'กู้คืน',
         grade: 'ป.1', classroom: '1', is_deleted: true, vehicle_id: null,
@@ -1700,9 +1705,9 @@ const SHOTS = [
   { id: '40-change-password',   url: '/change-password',      user: 'school', vps: ['mobile', 'desktop'] },
   { id: '41-prov-pickup-map',   url: '/province/pickup-map',  user: 'province',    vps: ['mobile', 'desktop'] },
   { id: '68-research-metrics', url: '/admin/research',        user: 'admin', vps: ['mobile', 'desktop'],
-    expect: ['table', 'text=เปรียบเทียบ Baseline', 'text=ดีขึ้น'] },
+    expect: ['h1:has-text("ข้อมูลประกอบงานวิจัย")', 'input[type=date]', 'text=รายการนักเรียน–วัน–รอบ'] },
   { id: '69-research-export',  url: '/admin/research-export', user: 'admin', vps: ['mobile', 'desktop'],
-    expect: ['input[type=date]', 'input[type=checkbox]', 'button:has-text("JSON")'] },
+    expect: ['h1:has-text("ตรวจรายการข้อมูล ค4")', 'input[type=date]', 'text=หลักเกณฑ์ก่อนนำข้อมูลไปใช้'] },
   { id: '70-evaluation',       url: '/admin/evaluation',      user: 'admin', vps: ['mobile', 'desktop'],
     // the role panels only render once expanded, so open one
     act: async page => { await page.getByRole('button', { name: /คนขับ/ }).first().click(); },

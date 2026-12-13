@@ -122,8 +122,7 @@ const AdminAuditLog        = lazy(() => import('./pages/admin/AdminAuditLog'));
 const AdminPickupPointManagement = lazy(() => import('./pages/admin/AdminPickupPointManagement'));
 const AdminDashboard       = lazy(() => import('./pages/admin/AdminDashboard'));
 const MeasurementFramework = lazy(() => import('./pages/admin/MeasurementFramework'));
-const ResearchMetrics      = lazy(() => import('./pages/admin/ResearchMetrics'));
-const ResearchExport       = lazy(() => import('./pages/admin/ResearchExport'));
+const ResearchContext      = lazy(() => import('./pages/admin/ResearchContext'));
 const EvaluationDashboard  = lazy(() => import('./pages/admin/EvaluationDashboard'));
 const ExecutiveSummary     = lazy(() => import('./pages/admin/ExecutiveSummary'));
 const ExecutivePrint       = lazy(() => import('./pages/admin/ExecutivePrint'));
@@ -476,12 +475,12 @@ export default function App() {
           } />
           <Route path="/admin/research" element={
             <PrivateRoute allowedRoles={['admin']}>
-              <Layout><ResearchMetrics /></Layout>
+              <Layout hideReleaseNotice><ResearchContext /></Layout>
             </PrivateRoute>
           } />
           <Route path="/admin/research-export" element={
             <PrivateRoute allowedRoles={['admin']}>
-              <Layout><ResearchExport /></Layout>
+              <Layout hideReleaseNotice><ResearchContext checklist /></Layout>
             </PrivateRoute>
           } />
           <Route path="/admin/evaluation" element={

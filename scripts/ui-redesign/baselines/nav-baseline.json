@@ -1497,33 +1497,33 @@
         "icon": "Key"
       },
       {
-        "to": "/admin/measurement",
-        "label": "กรอบวัดผลระบบ",
-        "group": "วิจัยและประเมินผล",
-        "icon": "Ruler"
-      },
-      {
         "to": "/admin/research",
-        "label": "เปรียบเทียบค่าตั้งต้น",
-        "group": "วิจัยและประเมินผล",
+        "label": "ข้อมูลประกอบงานวิจัย",
+        "group": "ข้อมูลประกอบงานวิจัย",
         "icon": "TrendingUp"
       },
       {
         "to": "/admin/research-export",
-        "label": "ส่งออกข้อมูลวิจัย",
-        "group": "วิจัยและประเมินผล",
+        "label": "ตรวจรายการข้อมูล ค4",
+        "group": "ข้อมูลประกอบงานวิจัย",
         "icon": "Package"
+      },
+      {
+        "to": "/admin/measurement",
+        "label": "กรอบวัดผลระบบ",
+        "group": "ติดตามและประเมินระบบ",
+        "icon": "Ruler"
       },
       {
         "to": "/admin/evaluation",
         "label": "ประเมินผลแยกบทบาท",
-        "group": "วิจัยและประเมินผล",
+        "group": "ติดตามและประเมินระบบ",
         "icon": "Target"
       },
       {
         "to": "/admin/executive",
         "label": "สรุปผู้บริหาร",
-        "group": "วิจัยและประเมินผล",
+        "group": "ติดตามและประเมินระบบ",
         "icon": "BarChart3"
       },
       {

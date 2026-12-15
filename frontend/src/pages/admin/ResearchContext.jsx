@@ -6,7 +6,8 @@ import PageHeader from '../../components/PageHeader';
 import LoadingState from '../../components/LoadingState';
 import ErrorState from '../../components/ErrorState';
 import { AppCard, AlertBanner, DataTable, FormField, SectionTitle, StatusBadge } from '../../components/ui';
-import { c4Rows, displayCount, readResearchPreview, RESEARCH_START } from '../../utils/researchContextView.mjs';
+import { c4Rows, researchCount, readResearchPreview, RESEARCH_START, RESEARCH_AFFILIATIONS, USAGE_LEVELS,
+  INSURANCE_LABELS, INSPECTION_LABELS, PARTICIPATION_TYPES, PARTICIPATION_STATUSES, RECORD_LABELS } from '../../utils/researchContextView.mjs';
 
 function dateLabel(value) {
   if (!value) return 'ยังไม่มีข้อมูล';
@@ -22,6 +23,8 @@ export default function ResearchContext({ checklist = false }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [suppressSmall, setSuppressSmall] = useState(true);
+  const displayCount = value => researchCount(value, suppressSmall);
   const request = useRef(null);
 
   async function load(filters) {
@@ -53,6 +56,7 @@ export default function ResearchContext({ checklist = false }) {
     { key: 'id', header: 'ข้อ', numeric: true, cell: row => row.id },
     { key: 'title', header: 'รายการ ค4', primary: true, wrap: true, cell: row => row.title },
     { key: 'value', header: 'ข้อมูลเตรียมการ', wrap: true, cell: row => row.value },
+    { key: 'readiness', header: 'สถานะเตรียม ค4', wrap: true, cell: row => <StatusBadge variant="warn">{row.readiness}</StatusBadge> },
     { key: 'note', header: 'ขอบเขตและสิ่งที่ยังไม่รับรอง', wrap: true, cell: row => row.note },
   ];
   const weeklyColumns = [
@@ -63,6 +67,24 @@ export default function ResearchContext({ checklist = false }) {
     { key: 'self', header: 'มาเอง/กลับเอง', numeric: true, cell: row => displayCount(row.self) },
     { key: 'leave', header: 'ลา', numeric: true, cell: row => displayCount(row.leave) },
     { key: 'conflict', header: 'ข้อมูลขัดกัน', numeric: true, cell: row => displayCount(row.conflict) },
+    { key: 'record_state', header: 'ขอบเขตข้อมูล', wrap: true, cell: row => RECORD_LABELS[row.record_state] || 'รอตรวจความครอบคลุม' },
+  ];
+  const affiliationColumns = [
+    { key: 'name', header: 'สังกัดในระบบ', primary: true, wrap: true, cell: row => row.name },
+    ...[['schools', 'ระเบียนโรงเรียน'], ['schools_with_students', 'โรงเรียนที่มีนักเรียนปัจจุบัน'], ['students', 'นักเรียน'],
+      ['without_vehicle', 'ยังไม่ระบุรถ'], ['vehicles', 'รถไม่ซ้ำในสังกัด']]
+      .map(([key, header]) => ({ key, header, numeric: true, cell: row => displayCount(row[key]) })),
+  ];
+  const vehicleColumns = [
+    { key: 'type', header: 'ประเภทรถที่บันทึก', primary: true, wrap: true, cell: row => row.type === 'UNCLASSIFIED' ? 'ยังไม่เข้าหมวดที่กำหนด/ไม่ระบุ' : row.type },
+    { key: 'insurance', header: 'วันหมดอายุประกัน', wrap: true, cell: row => INSURANCE_LABELS[row.insurance] || 'รอตรวจข้อมูล' },
+    { key: 'inspection', header: 'ผลตรวจล่าสุด', wrap: true, cell: row => INSPECTION_LABELS[row.inspection] || 'รอตรวจข้อมูล' },
+    { key: 'total', header: 'คันไม่ซ้ำ', numeric: true, cell: row => displayCount(row.total) },
+  ];
+  const participationColumns = [
+    { key: 'type', header: 'ประเภทในระบบ', primary: true, wrap: true, cell: row => PARTICIPATION_TYPES[row.type] || 'รอเทียบประเภท' },
+    { key: 'status', header: 'สถานะในระบบ', wrap: true, cell: row => PARTICIPATION_STATUSES[row.status] || 'รอเทียบสถานะ' },
+    { key: 'total', header: 'เรื่อง', numeric: true, cell: row => displayCount(row.total) },
   ];
 
   return (
@@ -105,6 +127,15 @@ export default function ResearchContext({ checklist = false }) {
           ขอบเขตที่แสดง {dateLabel(data.from)} – {dateLabel(data.to)} · {data.affiliations.find(row => row.id === data.affiliation_id)?.name || 'ทุกสังกัดในระบบ'}
           {' · อ่านเมื่อ '}{new Date(data.observed_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })}
         </p>
+        <AppCard padding="md" className="mb-5">
+          <SectionTitle title="ความพร้อมของชุด ค4" className="mb-3" />
+          <p className="text-sm text-ink-muted mb-3">วันตัดยอด: รอผู้วิจัยกำหนดและรับรอง · วันดึงข้อมูลทางการ: รอหลังวันตัดยอดอย่างน้อย 7 วัน · ผู้ตรวจทานและหนังสืออนุญาต: รอหลักฐาน</p>
+          <button type="button" aria-pressed={suppressSmall} onClick={() => setSuppressSmall(value => !value)}
+            className="focus-ring min-h-[44px] rounded-lg border border-surface-border px-4 text-sm font-semibold">
+            ปกปิดค่าน้อยกว่า 5: {suppressSmall ? 'เปิด' : 'ปิด (ดูภายใน)'}
+          </button>
+          <p className="text-sm text-ink-muted mt-2">ปกปิดค่าตั้งแต่ 0–4 เป็น “น้อยกว่า 5” ทุกตาราง การปกปิดนี้ยังไม่ใช่การรับรองว่าป้องกันการย้อนอนุมานแล้ว ห้ามนำออกเป็นชุดวิจัยทางการก่อนผู้ตรวจทานรับรอง</p>
+        </AppCard>
         {!checklist && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
           {[
             ['ระเบียนโรงเรียนปัจจุบัน', data.current.schools], ['ระเบียนนักเรียนปัจจุบัน', data.current.students],
@@ -113,18 +144,46 @@ export default function ResearchContext({ checklist = false }) {
             <p className="text-sm text-ink-muted">{label}</p><p className="text-2xl font-bold text-ink mt-2 tabular-nums">{displayCount(value)}</p>
           </AppCard>)}
         </div>}
-        <div className="mb-5"><DataTable columns={columns} rows={c4Rows(data)} rowKey={row => row.id} caption="รายการข้อมูล ค4 ทั้ง 9 รายการ" /></div>
+        <div className="mb-5"><DataTable columns={columns} rows={c4Rows(data, { suppressSmall })} rowKey={row => row.id} caption="รายการข้อมูล ค4 ทั้ง 9 รายการ" /></div>
         <AlertBanner variant="warn" title="ยังไม่ยืนยันจำนวนประชากรและวันตัดยอด" className="mb-5">
           จำนวนระเบียนในระบบไม่ใช่จำนวนประชากรวิจัย ต้องเทียบทะเบียนทางการปี 2570 และบัญชีนำร่องก่อน
           การจำแนกเพื่อบรรยายใช้ 6 สังกัด ส่วนการทดสอบตามแผนใช้ 4 กลุ่ม และไม่ใช้ระดับการบันทึกแทนสถานะนำร่อง
         </AlertBanner>
         <AppCard padding="md" className="mb-5">
+          <SectionTitle title="ทะเบียนปัจจุบันแยกสังกัดในระบบ — ค4 ข้อ 1–2" className="mb-3" />
+          <p className="text-sm text-ink-muted mb-3">นับจากระเบียนที่ไม่ถูกลบและตัดรหัสทดสอบ ไม่ใช่ประชากรปี 2570 หรือการจัดระดับการใช้งาน รถหนึ่งคันอาจอยู่หลายสังกัด ห้ามบวกยอดรถแยกสังกัดเป็นยอดรวม</p>
+          <DataTable columns={affiliationColumns} rows={data.by_affiliation} rowKey={row => row.affiliation_id || 'unassigned'}
+            caption="ข้อมูลรวมตามสังกัดในทะเบียนระบบ" empty={{ title: 'ไม่พบระเบียนในขอบเขต', description: 'ไม่ใช่หลักฐานว่าไม่มีสถานศึกษาทางการ' }} />
+          <SectionTitle title="กลุ่มตามงานวิจัยที่ยังรอทะเบียนรับรอง" className="mt-5 mb-3" />
+          <div className="grid gap-2 sm:grid-cols-2">{RESEARCH_AFFILIATIONS.map(name => <div key={name} className="rounded-lg border border-surface-border p-3 text-sm">
+            <strong>{name}</strong><p>รอเทียบทะเบียนทางการและรับรองการจับคู่สังกัด — ยังไม่ระบุจำนวน</p>
+          </div>)}</div>
+          <p className="text-sm text-ink-muted mt-3">ไม่ถือว่า ศธจ. เท่ากับเอกชน และไม่สร้างยอด อปท. ขึ้นเอง กลุ่มนำร่อง/ไม่นำร่องรอบัญชีที่รับรอง แยก 6 สังกัดเพื่อบรรยายกับ 4 กลุ่มสำหรับการทดสอบตามแผน</p>
+          <p className="text-sm text-ink-muted mt-2">ระดับการใช้งาน 3 ระดับ: {USAGE_LEVELS.join(' / ')} — รอรับรองการจัดระดับจากประวัติครบ ไม่อนุมานจากการไม่มีแถวหรือจากมาเอง/ลาอย่างเดียว</p>
+        </AppCard>
+        <AppCard padding="md" className="mb-5">
+          <SectionTitle title="รถตามข้อมูลที่บันทึกในระบบ — ค4 ข้อ 3" className="mb-3" />
+          <p className="text-sm text-ink-muted mb-3">ณ {dateLabel(data.vehicle_as_of)} เฉพาะรถไม่ถูกลบที่ผูกนักเรียนปัจจุบัน นับแต่ละคันครั้งเดียวในตารางนี้ ประกันจำแนกจากวันหมดอายุที่บันทึก ไม่ยืนยันกรมธรรม์หรือความคุ้มครอง ผลตรวจใช้ผลล่าสุดที่เสร็จสิ้นในระบบร่วมก่อน แล้วจึงใช้ประวัติเดิมเมื่อไม่มีผลระบบร่วม ไม่รวมความหมายของใบรับรองทุกชนิด</p>
+          <DataTable columns={vehicleColumns} rows={data.vehicle_groups} rowKey={row => `${row.type}:${row.insurance}:${row.inspection}`}
+            caption="รถแยกประเภท วันหมดอายุประกัน และผลตรวจล่าสุด" empty={{ title: 'ไม่พบรถในขอบเขต', description: 'เฉพาะรถที่ผูกนักเรียนปัจจุบัน' }} />
+          <p className="text-sm text-ink-muted mt-3">รอรับรองชนิดประกัน ใบรับรอง และวันอ้างอิงสำหรับชุดวิจัย ไม่ตีความข้อมูลนี้ว่ารถปลอดภัยหรือได้รับอนุญาตครบแล้ว</p>
+        </AppCard>
+        <AppCard padding="md" className="mb-5">
           <SectionTitle title="สถานะการเดินทางที่เก็บอยู่รายสัปดาห์" className="mb-3" />
-          <p className="text-sm text-ink-muted mb-3">ตารางสถานะที่พบในขอบเขตมีช่วง {dateLabel(data.status_coverage.first_date)} ถึง {dateLabel(data.status_coverage.last_date)}
-            {' '}รวมเฉพาะวันในช่วงที่เลือก วันที่ก่อนเริ่มมีตารางหรือไม่มีแถวไม่เท่ากับไม่เคยใช้งาน ไม่รวมโรงเรียนหรือจำนวนคนข้ามรอบด้วยการบวก และไม่ตีความว่าเช็กชื่อครบ</p>
+          <p className="text-sm text-ink-muted mb-3">แหล่งสถานะขึ้นรถที่ยังเก็บอยู่: {dateLabel(data.status_coverage.first_date)} ถึง {dateLabel(data.status_coverage.last_date)} · แหล่งมาเอง/ลาไม่ยกเลิก: {dateLabel(data.leave_coverage.first_date)} ถึง {dateLabel(data.leave_coverage.last_date)} ช่วงเหล่านี้คือวันที่พบข้อมูลของแต่ละแหล่งในขอบเขต ไม่ยืนยันว่ามีประวัติครบทุกวัน</p>
+          <p className="text-sm text-ink-muted mb-3">แสดงทุกสัปดาห์ที่ทับกับช่วงที่เลือก เรียงเช้าก่อนเย็น วันที่หัวแถวคือวันจันทร์ของสัปดาห์ ช่วงก่อน Kick off/นอกตัวกรองไม่นับ แถวที่ไม่พบข้อมูลแสดง “ยังยืนยันไม่ได้” แทนศูนย์ รอประวัติครบและบัญชีนำร่องสำหรับ ค4 ข้อ 5 ไม่ตีความว่าเช็กชื่อครบ</p>
           <DataTable columns={weeklyColumns} rows={data.weekly} rowKey={row => `${row.week_start}:${row.session}`}
             caption="สถานะที่เก็บอยู่แยกสัปดาห์และรอบ"
             empty={{ title: 'ไม่พบสถานะที่เก็บอยู่ในช่วงนี้', description: 'ยังไม่ยืนยันว่าไม่มีการเดินทางหรือไม่มีประวัติการบันทึก' }} />
+        </AppCard>
+        <AppCard padding="md" className="mb-5">
+          <SectionTitle title="เหตุการณ์และการมีส่วนร่วม — ค4 ข้อ 7 และ 9" className="mb-3" />
+          <AlertBanner variant="warn" title="เหตุการณ์: รอคู่มือจำแนกและรับรอง">
+            ขณะนี้แสดงได้เฉพาะยอดเหตุที่ผูกกับรถในขอบเขต ยังไม่มีหมวดประเภท/สถานะที่รับรองสำหรับวิจัย ไม่อ่านหรือตีความข้อความรายละเอียด หมายเหตุ หรือผลดำเนินการมาสร้างหมวดเอง
+          </AlertBanner>
+          <p className="text-sm text-ink-muted my-3">เรื่องการมีส่วนร่วมด้านล่างจำแนกตามรหัสประเภทและสถานะที่มีอยู่ในระบบ ไม่ใช่หมวดเหตุการณ์ และยังไม่ใช่สถานะย้อนหลัง ณ วันตัดยอด</p>
+          <DataTable columns={participationColumns} rows={data.participation.groups} rowKey={row => `${row.type}:${row.status}`}
+            caption="เรื่องการมีส่วนร่วมแยกประเภทและสถานะในระบบ" empty={{ title: 'ไม่พบเรื่องการมีส่วนร่วมในขอบเขต', description: 'ไม่ใช้แทนข้อสรุปว่าไม่มีการมีส่วนร่วมภายนอกระบบ' }} />
         </AppCard>
         <AppCard padding="md">
           <SectionTitle title="หลักเกณฑ์ก่อนนำข้อมูลไปใช้" className="mb-3" />

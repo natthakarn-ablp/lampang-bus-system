@@ -2,6 +2,7 @@
 
 const { isCalendarDate } = require('../utils/calendarDate');
 const { todayBangkok } = require('../utils/thaiTime');
+const { weeklyCalendar } = require('./researchContextSummary');
 
 const KICKOFF = '2026-09-22';
 // Working exclusions only, never a definition of the thesis population.
@@ -137,11 +138,59 @@ async function getResearchContext(db, filters) {
     type: CASE_TYPES.includes(row.case_type) ? row.case_type : 'UNKNOWN',
     status: CASE_STATUSES.includes(row.status) ? row.status : 'UNKNOWN', total: count(row.total),
   }));
+  const affiliationRows = await read(`SELECT sc.affiliation_id, COUNT(DISTINCT sc.id) schools,
+      COUNT(DISTINCT s.id) students,
+      COALESCE(SUM(s.id IS NOT NULL AND (s.vehicle_id IS NULL OR s.vehicle_id = '')), 0) without_vehicle,
+      COUNT(DISTINCT v.id) vehicles, COUNT(DISTINCT CASE WHEN s.id IS NOT NULL THEN sc.id END) schools_with_students
+    FROM schools sc LEFT JOIN students s ON s.school_id = sc.id AND s.is_deleted = FALSE
+    LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.is_deleted = FALSE
+    WHERE ${schoolScope} GROUP BY sc.affiliation_id ORDER BY sc.affiliation_id`, scopeArgs());
+  const byAffiliation = affiliationRows.map(row => ({
+    affiliation_id: row.affiliation_id == null ? null : String(row.affiliation_id),
+    name: affiliations.find(a => a.id === String(row.affiliation_id))?.name || 'ไม่ระบุหรือไม่พบสังกัดในทะเบียน',
+    schools: count(row.schools), schools_with_students: count(row.schools_with_students),
+    students: count(row.students), without_vehicle: count(row.without_vehicle), vehicles: count(row.vehicles),
+  }));
+  // Reuse the existing verification precedence: latest finalized shared attempt,
+  // then legacy inspection only when there is no finalized shared attempt.
+  const vehicleRows = await read(`WITH shared AS (
+      SELECT a.vehicle_id, ia.result, ia.expiry_date,
+        ROW_NUMBER() OVER (PARTITION BY a.vehicle_id ORDER BY ia.inspection_date DESC, ia.finalized_at DESC, ia.id DESC) rn
+      FROM inspection_attempts ia JOIN vehicle_inspection_applications a ON a.id = ia.application_id
+      WHERE ia.result <> 'IN_PROGRESS' AND ia.finalized_at IS NOT NULL
+    ), legacy AS (
+      SELECT vehicle_id, result, expiry_date,
+        ROW_NUMBER() OVER (PARTITION BY vehicle_id ORDER BY inspection_date DESC, id DESC) rn FROM vehicle_inspections
+    ), scoped AS (
+      SELECT CASE WHEN v.vehicle_type IN ('รถตู้','รถสองแถว','รถบัส','อื่นๆ') THEN v.vehicle_type ELSE 'UNCLASSIFIED' END type,
+        v.insurance_expiry,
+        CASE WHEN sh.vehicle_id IS NOT NULL THEN sh.result ELSE le.result END inspection_result,
+        CASE WHEN sh.vehicle_id IS NOT NULL THEN sh.expiry_date ELSE le.expiry_date END inspection_expiry
+      FROM vehicles v LEFT JOIN shared sh ON sh.vehicle_id = v.id AND sh.rn = 1
+      LEFT JOIN legacy le ON le.vehicle_id = v.id AND le.rn = 1
+      WHERE v.is_deleted = FALSE AND EXISTS (SELECT 1 FROM students s JOIN schools sc ON sc.id = s.school_id
+        WHERE s.vehicle_id = v.id AND s.is_deleted = FALSE AND ${schoolScope})
+    ) SELECT type,
+      CASE WHEN insurance_expiry IS NULL THEN 'UNKNOWN' WHEN insurance_expiry >= ? THEN 'DATE_NOT_EXPIRED' ELSE 'DATE_EXPIRED' END insurance,
+      CASE WHEN inspection_result IS NULL THEN 'UNKNOWN' WHEN inspection_result <> 'PASSED' THEN 'NOT_PASSED'
+        WHEN inspection_expiry IS NULL THEN 'UNKNOWN' WHEN inspection_expiry >= ? THEN 'PASSED_NOT_EXPIRED' ELSE 'PASSED_EXPIRED' END inspection,
+      COUNT(*) total FROM scoped GROUP BY type, insurance, inspection ORDER BY type, insurance, inspection`,
+  [...scopeArgs(), todayBangkok(), todayBangkok()]);
+  const vehicleGroups = vehicleRows.map(row => ({
+    type: ['รถตู้', 'รถสองแถว', 'รถบัส', 'อื่นๆ'].includes(row.type) ? row.type : 'UNCLASSIFIED',
+    insurance: ['DATE_NOT_EXPIRED', 'DATE_EXPIRED'].includes(row.insurance) ? row.insurance : 'UNKNOWN',
+    inspection: ['PASSED_NOT_EXPIRED', 'PASSED_EXPIRED', 'NOT_PASSED'].includes(row.inspection) ? row.inspection : 'UNKNOWN',
+    total: count(row.total),
+  }));
+  const [leaveCoverage] = await read(`SELECT DATE_FORMAT(MIN(sl.leave_date), '%Y-%m-%d') first_date,
+      DATE_FORMAT(MAX(sl.leave_date), '%Y-%m-%d') last_date
+    FROM student_leaves sl JOIN students s ON s.id = sl.student_id JOIN schools sc ON sc.id = s.school_id
+    WHERE sl.cancelled = FALSE AND s.is_deleted = FALSE AND ${schoolScope}`, scopeArgs());
   const attendance = { bus: 0, self: 0, leave: 0, conflict: 0 };
   for (const row of weekly) for (const key of Object.keys(attendance)) attendance[key] += row[key];
   // No stored BUS-status source is not evidence of zero bus journeys.
-  if (!coverage?.first_date) {
-    attendance.bus = null;
+  if (!coverage?.first_date || to < coverage.first_date || from > coverage.last_date) {
+    if (!attendance.bus) attendance.bus = null;
     if (!attendance.conflict) attendance.conflict = null;
     for (const row of weekly) {
       row.bus = null;
@@ -156,8 +205,12 @@ async function getResearchContext(db, filters) {
     current: { schools: count(schools?.total), students: count(students?.total),
       without_vehicle: count(students?.without_vehicle), unavailable_vehicle: count(students?.unavailable_vehicle),
       vehicles: count(students?.vehicles), driver_profiles: count(drivers?.total), parent_profiles: count(parents?.total) },
-    attendance, weekly,
+    attendance, weekly: weeklyCalendar(weekly, { from, to, coverage }),
+    by_affiliation: byAffiliation,
+    vehicle_groups: vehicleGroups,
+    vehicle_as_of: todayBangkok(),
     status_coverage: { first_date: coverage?.first_date || null, last_date: coverage?.last_date || null },
+    leave_coverage: { first_date: leaveCoverage?.first_date || null, last_date: leaveCoverage?.last_date || null },
     emergencies: { linked_vehicle_total: count(emergencies?.total), classification_verified: false },
     participation: { total: cases.reduce((sum, row) => sum + row.total, 0), groups: cases },
   };

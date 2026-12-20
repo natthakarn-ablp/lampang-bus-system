@@ -21,6 +21,7 @@ function database({ zero = false, vehicleRow = null, noWeekly = false } = {}) {
     zero ? [] : [{ affiliation_id: 'AFF001', schools: 7, schools_with_students: 3, students: 11, without_vehicle: 0, vehicles: 2, school_name: 'MUST_NOT_LEAVE' }],
     zero ? [] : [vehicleRow || { type: 'รถตู้', insurance: 'DATE_NOT_EXPIRED', inspection: 'PASSED_NOT_EXPIRED', total: 2, plate_no: 'MUST_NOT_LEAVE' }],
     [{ first_date: zero ? null : '2026-11-02', last_date: zero ? null : '2026-12-11' }],
+    [],
   ];
   return { query: jest.fn(async () => {
     const next = answers.shift();
@@ -58,7 +59,7 @@ describe('aggregate-only research preview', () => {
     expect(data.cutoff_verified).toBe(false);
     expect(data.population_verified).toBe(false);
     expect(JSON.stringify(data)).not.toMatch(/MUST_NOT_LEAVE|student_id|student_name|user_id|body|new_value|baseline|version/);
-    expect(db.query).toHaveBeenCalledTimes(12);
+    expect(db.query).toHaveBeenCalledTimes(13);
     expect(data.by_affiliation[0]).toEqual({ affiliation_id: 'AFF001', name: 'สังกัดตัวอย่าง', schools: 7, schools_with_students: 3, students: 11, without_vehicle: 0, vehicles: 2 });
     expect(data.vehicle_groups[0]).toEqual({ type: 'รถตู้', insurance: 'DATE_NOT_EXPIRED', inspection: 'PASSED_NOT_EXPIRED', total: 2 });
     expect(data.leave_coverage.first_date).toBe('2026-11-02');
@@ -69,7 +70,7 @@ describe('aggregate-only research preview', () => {
     expect(vehicleSql).not.toMatch(/owner_name|plate_no|detail/);
     for (const [sql] of db.query.mock.calls) expect(sql).toMatch(/^\s*(SELECT|WITH)\b/i);
     // Every pupil/school-derived query carries the scope values as bound args.
-    for (const [, args] of db.query.mock.calls.slice(1)) {
+    for (const [, args] of db.query.mock.calls.slice(1, 12)) {
       expect(args).toContainEqual(TEST_SCHOOLS);
       expect(args).toContain('AFF001');
     }

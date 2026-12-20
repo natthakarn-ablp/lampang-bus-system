@@ -25,6 +25,9 @@ test('research view stays aggregate-only, applies explicit filters, and makes no
       await page.getByRole('heading', { name: 'รถตามข้อมูลที่บันทึกในระบบ — ค4 ข้อ 3', exact: true }).waitFor();
       assert.equal(await page.getByText('รอเทียบทะเบียนทางการและรับรองการจับคู่สังกัด — ยังไม่ระบุจำนวน', { exact: true }).count(), 6);
       assert.equal(await page.getByText('ความปลอดภัย', { exact: true }).count(), 0);
+      await page.getByRole('heading', { name: 'โรงเรียนนำร่อง 23 แห่งตามบัญชีที่ใช้ตรวจ', exact: true }).waitFor();
+      assert.equal(await page.getByText('รอยืนยันชื่อ', { exact: true }).count() > 0, true);
+      assert.equal(await page.getByText('พบประวัติขึ้นรถ', { exact: true }).count() > 0, true);
       assert.equal(reads.length, 1);
       await page.getByLabel('สังกัดในทะเบียนระบบ', { exact: true }).selectOption('AFF002');
       assert.equal(reads.length, 1, 'changing a filter must not claim it was applied');
@@ -34,6 +37,7 @@ test('research view stays aggregate-only, applies explicit filters, and makes no
       await filtered;
       assert.equal(new URL(reads.at(-1)).searchParams.get('affiliation_id'), 'AFF002');
       await page.getByRole('button', { name: 'ดูข้อมูล', exact: true }).waitFor();
+      await page.getByText('ไม่พบรายการนำร่องในสังกัดที่เลือก', { exact: true }).waitFor();
       assert.deepEqual(writes, []);
       assert.deepEqual(errors, []);
       await ctx.close();

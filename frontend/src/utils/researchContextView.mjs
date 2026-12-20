@@ -8,6 +8,7 @@ export function readResearchPreview(data) {
       || typeof data.to !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data.to)
       || !Array.isArray(data.by_affiliation) || !Array.isArray(data.vehicle_groups)
       || !Array.isArray(data.participation.groups) || !data.leave_coverage
+      || !data.pilot_schools || !Array.isArray(data.pilot_schools.rows)
       || !data.observed_at || !Number.isFinite(Date.parse(data.observed_at))) {
     throw new Error('ข้อมูลรวมที่ตอบกลับไม่ครบ กรุณาลองใหม่');
   }
@@ -59,3 +60,5 @@ export const INSPECTION_LABELS = { PASSED_NOT_EXPIRED: 'ผลล่าสุด
 export const PARTICIPATION_TYPES = { POLICY_PROPOSAL: 'ข้อเสนอเชิงนโยบาย', SERVICE_ISSUE: 'ปัญหาการให้บริการ', SAFETY_CONCERN: 'ข้อกังวลด้านความปลอดภัย', DATA_QUALITY: 'คุณภาพข้อมูล', RESOURCE_REQUEST: 'คำขอทรัพยากร', OTHER: 'อื่น ๆ', UNKNOWN: 'รอเทียบประเภท' };
 export const PARTICIPATION_STATUSES = { SUBMITTED: 'รับเรื่อง', ACKNOWLEDGED: 'รับทราบ', IN_CONSULTATION: 'อยู่ระหว่างหารือ', DECIDED: 'มีข้อสรุป', ASSIGNED: 'มอบหมายแล้ว', COMPLETED: 'ดำเนินการแล้ว', CLOSED: 'ปิดเรื่อง', WITHDRAWN: 'ถอนเรื่อง', UNKNOWN: 'รอเทียบสถานะ' };
 export const RECORD_LABELS = { NO_RETAINED_ROW: 'ไม่พบแถวข้อมูลที่เก็บอยู่ — ยังยืนยันยอดไม่ได้', BUS_SOURCE_UNCONFIRMED: 'พบมาเอง/ลา แต่ช่วงข้อมูลขึ้นรถยังไม่ยืนยัน', OBSERVED_ROWS: 'พบสถานะบางรายการ — ไม่ยืนยันประวัติครบ' };
+export const PILOT_ATTENDANCE_LABELS = { RETAINED_BUS: 'พบสถานะขึ้นรถที่ยังเก็บอยู่', BUS_HISTORY: 'พบประวัติขึ้นรถ',
+  SELF_LEAVE_ONLY: 'พบเฉพาะมาเอง/ลา', NO_RECORD_FOUND: 'ไม่พบในช่วงที่เลือก', UNVERIFIED: 'รอตรวจทะเบียนในระบบ' };

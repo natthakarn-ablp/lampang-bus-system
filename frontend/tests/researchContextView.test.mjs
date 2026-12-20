@@ -46,5 +46,6 @@ test('keeps research groups and usage definitions separate from unapproved syste
   assert.equal(USAGE_LEVELS.length, 3);
   const fixture = researchContextFixture();
   assert.equal('population' in fixture, false);
-  assert.equal('pilot_schools' in fixture, false);
+  assert.equal(fixture.pilot_schools.roster_size, 23);
+  assert.equal(fixture.pilot_schools.official_registry_verified, false);
 });

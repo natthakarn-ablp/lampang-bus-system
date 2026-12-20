@@ -182,4 +182,3 @@ async function getPilotSchoolContext(db, { from, to, affiliationId }) {
 }
 
 module.exports = { PILOT_ROSTER, getPilotSchoolContext };
-

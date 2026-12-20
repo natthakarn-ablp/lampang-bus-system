@@ -7,7 +7,7 @@ import LoadingState from '../../components/LoadingState';
 import ErrorState from '../../components/ErrorState';
 import { AppCard, AlertBanner, DataTable, FormField, SectionTitle, StatusBadge } from '../../components/ui';
 import { c4Rows, researchCount, readResearchPreview, RESEARCH_START, RESEARCH_AFFILIATIONS, USAGE_LEVELS,
-  INSURANCE_LABELS, INSPECTION_LABELS, PARTICIPATION_TYPES, PARTICIPATION_STATUSES, RECORD_LABELS } from '../../utils/researchContextView.mjs';
+  INSURANCE_LABELS, INSPECTION_LABELS, PARTICIPATION_TYPES, PARTICIPATION_STATUSES, RECORD_LABELS, PILOT_ATTENDANCE_LABELS } from '../../utils/researchContextView.mjs';
 
 function dateLabel(value) {
   if (!value) return 'ยังไม่มีข้อมูล';
@@ -74,6 +74,23 @@ export default function ResearchContext({ checklist = false }) {
     ...[['schools', 'ระเบียนโรงเรียน'], ['schools_with_students', 'โรงเรียนที่มีนักเรียนปัจจุบัน'], ['students', 'นักเรียน'],
       ['without_vehicle', 'ยังไม่ระบุรถ'], ['vehicles', 'รถไม่ซ้ำในสังกัด']]
       .map(([key, header]) => ({ key, header, numeric: true, cell: row => displayCount(row[key]) })),
+  ];
+  const pilotColumns = [
+    { key: 'listed_name', header: 'โรงเรียนตามบัญชี', primary: true, wrap: true, cell: row => <>
+      <span>{row.listed_name}</span>
+      {row.name_confirmation_pending && <span className="mt-1 block space-y-1"><StatusBadge variant="warn">รอยืนยันชื่อ</StatusBadge>
+        <span className="block text-sm text-ink-muted">ชื่อในระบบ: {row.system_name || 'ไม่พบระเบียน'}</span></span>}
+      {row.registry_state === 'DELETED' && <span className="block text-sm text-warn-ink mt-1">ระเบียนโรงเรียนถูกลบ — รอตรวจสอบ</span>}
+    </> },
+    { key: 'affiliation_name', header: 'สังกัดในระบบ', wrap: true, cell: row => row.affiliation_name || 'รอยืนยันสังกัด' },
+    { key: 'students', header: 'นักเรียนปัจจุบัน', numeric: true, cell: row => displayCount(row.students) },
+    { key: 'vehicles', header: 'รถผูกนักเรียนไม่ซ้ำ', numeric: true, cell: row => displayCount(row.vehicles) },
+    { key: 'attendance_state', header: 'สถานะการเช็กชื่อในช่วงที่เลือก', wrap: true, cell: row => <>
+      <StatusBadge variant={row.attendance_state === 'RETAINED_BUS' ? 'success' : 'neutral'}>{PILOT_ATTENDANCE_LABELS[row.attendance_state] || 'ยังยืนยันไม่ได้'}</StatusBadge>
+      {row.last_bus_activity && <p className="text-sm text-ink-muted mt-1">ประวัติขึ้นรถล่าสุด: {dateLabel(row.last_bus_activity)}</p>}
+      {row.last_retained_bus && <p className="text-sm text-ink-muted mt-1">สถานะขึ้นรถล่าสุดที่เก็บอยู่: {dateLabel(row.last_retained_bus)}</p>}
+      {row.last_self_leave && <p className="text-sm text-ink-muted mt-1">มาเอง/ลาล่าสุด: {dateLabel(row.last_self_leave)}</p>}
+    </> },
   ];
   const vehicleColumns = [
     { key: 'type', header: 'ประเภทรถที่บันทึก', primary: true, wrap: true, cell: row => row.type === 'UNCLASSIFIED' ? 'ยังไม่เข้าหมวดที่กำหนด/ไม่ระบุ' : row.type },
@@ -149,6 +166,15 @@ export default function ResearchContext({ checklist = false }) {
           จำนวนระเบียนในระบบไม่ใช่จำนวนประชากรวิจัย ต้องเทียบทะเบียนทางการปี 2570 และบัญชีนำร่องก่อน
           การจำแนกเพื่อบรรยายใช้ 6 สังกัด ส่วนการทดสอบตามแผนใช้ 4 กลุ่ม และไม่ใช้ระดับการบันทึกแทนสถานะนำร่อง
         </AlertBanner>
+        <AppCard padding="md" className="mb-5">
+          <SectionTitle title="โรงเรียนนำร่อง 23 แห่งตามบัญชีที่ใช้ตรวจ" className="mb-3" />
+          <p className="text-sm text-ink-muted mb-3">รายชื่อ 23 แห่งที่ผู้ใช้ยืนยันให้แสดง ข้อมูลจำนวนอ่านใหม่จากระบบตามเวลาที่แสดงด้านบน รายการที่ชื่อไม่ตรงคงสถานะรอยืนยัน ไม่แก้ชื่อหรือรวมรหัสโรงเรียนอัตโนมัติ และยังไม่ใช้บัญชีนี้รับรองประชากรวิจัยปี 2570</p>
+          <p className="text-sm text-ink-muted mb-3">จำนวนนักเรียนและรถเป็นทะเบียนปัจจุบันที่ไม่ถูกลบ สถานะการเช็กชื่อใช้ช่วงวันที่เลือกและนักเรียนในทะเบียนปัจจุบัน ประวัติขึ้นรถอ่านจากตารางปกติและคลังประวัติ อาจมีรายการที่ถูกแก้หรือยกเลิกภายหลัง ไม่ใช้แทนการเช็กชื่อครบทุกวันหรือสังกัดในอดีตก่อนย้ายโรงเรียน</p>
+          <DataTable columns={pilotColumns} rows={data.pilot_schools.rows} rowKey={row => row.id}
+            caption="โรงเรียนนำร่องตามบัญชีที่ใช้ตรวจ — แสดงตามตัวกรองสังกัด"
+            empty={{ title: 'ไม่พบรายการนำร่องในสังกัดที่เลือก', description: 'ไม่เพิ่มโรงเรียนหรือเดาการจับคู่สังกัดแทนทะเบียนที่รับรอง' }} />
+          <p className="text-sm text-ink-muted mt-3">รถหนึ่งคันอาจใช้ร่วมหลายโรงเรียน ห้ามบวกยอดรถแต่ละโรงเรียนเป็นจำนวนรถไม่ซ้ำทั้งหมด “ไม่พบในช่วงที่เลือก” ไม่ได้แปลว่าไม่เคยใช้ระบบ ค่าต่ำกว่า 5 ใช้การปกปิดเดียวกับตารางอื่น</p>
+        </AppCard>
         <AppCard padding="md" className="mb-5">
           <SectionTitle title="ทะเบียนปัจจุบันแยกสังกัดในระบบ — ค4 ข้อ 1–2" className="mb-3" />
           <p className="text-sm text-ink-muted mb-3">นับจากระเบียนที่ไม่ถูกลบและตัดรหัสทดสอบ ไม่ใช่ประชากรปี 2570 หรือการจัดระดับการใช้งาน รถหนึ่งคันอาจอยู่หลายสังกัด ห้ามบวกยอดรถแยกสังกัดเป็นยอดรวม</p>

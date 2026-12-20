@@ -3,6 +3,7 @@
 const { isCalendarDate } = require('../utils/calendarDate');
 const { todayBangkok } = require('../utils/thaiTime');
 const { weeklyCalendar } = require('./researchContextSummary');
+const { getPilotSchoolContext } = require('./researchPilotSchools.service');
 
 const KICKOFF = '2026-09-22';
 // Working exclusions only, never a definition of the thesis population.
@@ -199,6 +200,8 @@ async function getResearchContext(db, filters) {
     }
   }
 
+  const pilotSchools = await getPilotSchoolContext(db, filters);
+
   return {
     observed_at: new Date().toISOString(), from, to, affiliation_id: affiliationId, affiliations,
     formal_c4_ready: false, cutoff_verified: false, population_verified: false,
@@ -209,6 +212,7 @@ async function getResearchContext(db, filters) {
     by_affiliation: byAffiliation,
     vehicle_groups: vehicleGroups,
     vehicle_as_of: todayBangkok(),
+    pilot_schools: pilotSchools,
     status_coverage: { first_date: coverage?.first_date || null, last_date: coverage?.last_date || null },
     leave_coverage: { first_date: leaveCoverage?.first_date || null, last_date: leaveCoverage?.last_date || null },
     emergencies: { linked_vehicle_total: count(emergencies?.total), classification_verified: false },

@@ -4,6 +4,11 @@ export function researchContextFixture({ from = '2026-09-22', to = '2026-12-13',
     observed_at: '2026-12-13T06:50:00Z', from, to, affiliation_id: affiliationId,
     affiliations: [{ id: 'AFF001', name: 'สังกัดตัวอย่างหนึ่ง' }, { id: 'AFF002', name: 'สังกัดตัวอย่างสอง' }],
     formal_c4_ready: false, cutoff_verified: false, population_verified: false,
+    pilot_schools: { roster_size: 23, official_registry_verified: false, rows: affiliationId === 'AFF002' ? [] : [
+      { id: 'SYNTHETIC-PILOT', listed_name: 'โรงเรียนตัวอย่างนำร่อง', system_name: 'ชื่อโรงเรียนตัวอย่างในระบบ',
+        name_confirmation_pending: true, affiliation_name: 'สังกัดตัวอย่างหนึ่ง', affiliation_id: 'AFF001', registry_state: 'ACTIVE',
+        students: 23, vehicles: 3, attendance_state: 'BUS_HISTORY', last_bus_activity: '2026-12-10', last_retained_bus: null, last_self_leave: null },
+    ] },
     current: { schools: 18, students: 230, vehicles: 32, without_vehicle: 4, unavailable_vehicle: 1, driver_profiles: 23, parent_profiles: 190 },
     attendance: { bus: 140, self: 10, leave: 4, conflict: 1 },
     weekly: [

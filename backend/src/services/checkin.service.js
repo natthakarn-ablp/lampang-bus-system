@@ -1359,6 +1359,13 @@ async function voidCheckin(pool, {
       if (!stu || String(stu.school_id) !== String(scope.schoolId)) {
         throw makeError('ไม่พบนักเรียนในโรงเรียนนี้', 404);
       }
+      // Voiding changes the attendance record. Use the locked row's date,
+      // after checking school ownership, even when only a log ID was supplied.
+      if (userRole !== 'admin') {
+        require('./backdatedAttendance.service').assertBackdateWindow(
+          toBangkokDate(log.check_date), new Date(), { allowToday: true }
+        );
+      }
     }
 
     // 3. Idempotency: reject if a CANCELLED compensating row for this

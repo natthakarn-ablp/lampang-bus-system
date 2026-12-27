@@ -11,8 +11,8 @@
  *
  *   - a school account; a grade teacher only for their own grade and only the
  *     one teacher status per session (TEACHER_STATUS);
- *   - only the last BACKDATE_MAX_DAYS days, never today (today has its own
- *     paths) and never the future;
+ *   - history is readable for 365 past days. Mutations are limited to the
+ *     last seven days. Today has its own paths;
  *   - one pupil, one session, one status per request, with a wall-clock time
  *     the school states and a mandatory reason;
  *   - NO parent notification — a LINE message saying "your child boarded" for
@@ -22,7 +22,7 @@
  *     always distinguishable from a live tap.
  *
  * A wrong backdated row is reversed with the existing
- * POST /api/school/checkin/:logId/void, which is date-agnostic.
+ * POST /api/school/checkin/:logId/void within the correction window.
  */
 
 const { deriveTermIdFromDate } = require('./term.service');
@@ -31,6 +31,7 @@ const { todayBangkok, toBangkokDate, daysBetweenBangkok } = require('../utils/th
 const { gradeEquivalents } = require('../utils/gradeScope');
 
 const BACKDATE_MAX_DAYS = 7;
+const HISTORY_MAX_DAYS = 365;
 
 /**
  * What a teacher records, in the teacher-check model (checkin.service
@@ -62,7 +63,7 @@ function makeError(message, statusCode, code) {
  * Validate a requested past date. Returns the normalised 'YYYY-MM-DD'.
  * `now` is injectable for tests.
  */
-function assertBackdateWindow(checkDate, now = new Date(), { allowToday = false } = {}) {
+function validateDate(checkDate, now, maxDays, allowToday) {
   if (typeof checkDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate)) {
     throw makeError('กรุณาระบุวันที่แบบ YYYY-MM-DD', 400, 'INVALID_DATE');
   }
@@ -75,10 +76,16 @@ function assertBackdateWindow(checkDate, now = new Date(), { allowToday = false 
   if (ago < 0 || (ago === 0 && !allowToday)) {
     throw makeError('เช็คชื่อย้อนหลังได้เฉพาะวันที่ผ่านมาแล้ว — รายการของวันนี้ให้ใช้เมนูยืนยันแทนคนขับ', 400, 'NOT_PAST_DATE');
   }
-  if (ago > BACKDATE_MAX_DAYS) {
-    throw makeError(`เช็คชื่อย้อนหลังได้ไม่เกิน ${BACKDATE_MAX_DAYS} วัน`, 400, 'OUTSIDE_BACKDATE_WINDOW');
+  if (ago > maxDays) {
+    const action = maxDays === HISTORY_MAX_DAYS ? 'ดูข้อมูล' : 'บันทึกหรือแก้ไขข้อมูล';
+    throw makeError(`${action}ย้อนหลังได้ไม่เกิน ${maxDays} วัน`, 400, 'OUTSIDE_BACKDATE_WINDOW');
   }
   return checkDate;
+}
+
+// Write callers cannot opt into the wider history window.
+function assertBackdateWindow(checkDate, now = new Date(), { allowToday = false } = {}) {
+  return validateDate(checkDate, now, BACKDATE_MAX_DAYS, allowToday);
 }
 
 function assertTime(time) {
@@ -101,17 +108,22 @@ function backdateWindow(now = new Date()) {
   const base = Date.parse(`${today}T00:00:00Z`);
   const day = 24 * 60 * 60 * 1000;
   return {
-    min_date: utcYmd(base - BACKDATE_MAX_DAYS * day),
+    min_date: utcYmd(base - HISTORY_MAX_DAYS * day),
     max_date: utcYmd(base - day),
-    max_days: BACKDATE_MAX_DAYS,
+    max_days: HISTORY_MAX_DAYS,
+    edit_min_date: utcYmd(base - BACKDATE_MAX_DAYS * day),
+    edit_max_days: BACKDATE_MAX_DAYS,
   };
 }
 
+const bangkokTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false,
+});
 function hhmm(value) {
   if (!value) return null;
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
+  return bangkokTime.format(d);
 }
 
 /**
@@ -121,33 +133,52 @@ function hhmm(value) {
  */
 async function getBackdatedRoster(pool, { schoolId, gradeFilter = null, checkDate, now = new Date() }) {
   if (!schoolId) throw makeError('ไม่พบข้อมูลโรงเรียน', 400);
-  const date = assertBackdateWindow(checkDate, now);
+  const date = validateDate(checkDate, now, HISTORY_MAX_DAYS, false);
+  const window = backdateWindow(now);
+  const canEdit = date >= window.edit_min_date;
+  const windowInfo = {
+    ...window, can_edit: canEdit, default_times: TEACHER_DEFAULT_TIMES, grade_scope: gradeFilter,
+  };
+  // In read-only history, do not represent today's roster as the expected
+  // riders of a previous term. Only include retained records within the
+  // current school and grade. A changed vehicle must not relabel a past trip.
+  const vehicle = canEdit ? 's.vehicle_id' : 'ds.vehicle_id';
+  const rosterFilter = canEdit ? 's.vehicle_id IS NOT NULL' : `(
+    ds.student_id IS NOT NULL
+    OR EXISTS (SELECT 1 FROM checkin_logs cl WHERE cl.check_date = ? AND cl.student_id = s.id)
+    OR EXISTS (SELECT 1 FROM student_leaves sl WHERE sl.leave_date = ? AND sl.student_id = s.id AND sl.cancelled = FALSE)
+  )`;
+  const params = [date, schoolId];
+  if (gradeFilter) params.push(gradeEquivalents(gradeFilter));
+  if (!canEdit) params.push(date, date);
 
   const [students] = await pool.query(
     `SELECT s.id, s.prefix, s.first_name, s.last_name, s.grade, s.classroom,
-            s.vehicle_id, v.plate_no, s.morning_enabled, s.evening_enabled,
+            ${vehicle} AS vehicle_id, v.plate_no, s.morning_enabled, s.evening_enabled,
+            ds.student_id AS summary_student_id,
             ds.morning_done, ds.morning_ts, ds.evening_done, ds.evening_ts
        FROM students s
-       LEFT JOIN vehicles v ON v.id = s.vehicle_id
        LEFT JOIN daily_status ds ON ds.student_id = s.id AND ds.check_date = ?
-      WHERE s.school_id = ? AND s.is_deleted = FALSE AND s.vehicle_id IS NOT NULL${gradeFilter ? ' AND s.grade IN (?)' : ''}
+       LEFT JOIN vehicles v ON v.id = ${vehicle}
+      WHERE s.school_id = ? AND s.is_deleted = FALSE${gradeFilter ? ' AND s.grade IN (?)' : ''}
+        AND ${rosterFilter}
       ORDER BY v.plate_no, s.grade, s.classroom, s.first_name
-      LIMIT 3000`,
-    gradeFilter ? [date, schoolId, gradeEquivalents(gradeFilter)] : [date, schoolId]
+      ${canEdit ? 'LIMIT 3000' : ''}`,
+    params
   );
-  const windowInfo = { ...backdateWindow(now), default_times: TEACHER_DEFAULT_TIMES, grade_scope: gradeFilter };
   if (!students.length) return { check_date: date, ...windowInfo, students: [] };
 
   const ids = students.map(s => s.id);
   const [logs] = await pool.query(
-    `SELECT id, student_id, session, status, checked_at
+    `SELECT id, student_id, session, status, checked_at, plate_no
        FROM checkin_logs
       WHERE check_date = ? AND student_id IN (?)
       ORDER BY id`,
     [date, ids]
   );
   const [leaves] = await pool.query(
-    `SELECT id, student_id, session, attendance_kind, created_at
+    `SELECT id, student_id, session, attendance_kind, created_at,
+            morning_enabled_snapshot, evening_enabled_snapshot
        FROM student_leaves
       WHERE leave_date = ? AND cancelled = FALSE AND student_id IN (?)`,
     [date, ids]
@@ -160,7 +191,10 @@ async function getBackdatedRoster(pool, { schoolId, gradeFilter = null, checkDat
     const key = `${l.student_id}:${l.session}`;
     const list = live.get(key) || [];
     if (l.status === 'CANCELLED') list.pop();
-    else if (STATUSES.includes(l.status)) list.push({ log_id: l.id, status: l.status, time: hhmm(l.checked_at), checked_at: new Date(l.checked_at).toISOString() });
+    else if (STATUSES.includes(l.status)) list.push({
+      log_id: l.id, status: l.status, time: hhmm(l.checked_at), checked_at: new Date(l.checked_at).toISOString(),
+      ...(!canEdit && l.plate_no ? { plate_no: l.plate_no } : {}),
+    });
     live.set(key, list);
   }
   const leaveBy = new Map();
@@ -169,9 +203,27 @@ async function getBackdatedRoster(pool, { schoolId, gradeFilter = null, checkDat
     list.push(l);
     leaveBy.set(l.student_id, list);
   }
-  const leaveFor = (sid, session) => {
-    const hit = (leaveBy.get(sid) || []).find(l => l.session === session || l.session === 'both');
-    return hit ? { leave: hit.attendance_kind === 'SELF' ? 'SELF' : 'LEAVE', ...(hit.attendance_kind === 'SELF' ? { self_id: hit.id, self_recorded_at: new Date(hit.created_at).toISOString(), self_session: hit.session } : {}) } : { leave: null };
+  const roundFor = (student, session) => {
+    const enabled = !!student[`${session}_enabled`];
+    const hit = (leaveBy.get(student.id) || []).find(l =>
+      (l.session === session || l.session === 'both') &&
+      (canEdit || (l[`${session}_enabled_snapshot`] ?? enabled)));
+    const entries = live.get(`${student.id}:${session}`) || [];
+    // Only daily_status confirms a ride, as in the research report. Never
+    // resurrect a voided round or count a log with no summary as confirmed.
+    const done = !!student[`${session}_done`];
+    const logOnly = !canEdit && student.summary_student_id == null && entries.length > 0;
+    return {
+      enabled: canEdit ? enabled : done || !!hit || logOnly,
+      ...(logOnly ? { unconfirmed: true } : {}),
+      done,
+      time: done ? hhmm(student[`${session}_ts`]) || entries.at(-1)?.time || null : null,
+      leave: hit ? (hit.attendance_kind === 'SELF' ? 'SELF' : 'LEAVE') : null,
+      ...(hit?.attendance_kind === 'SELF' && canEdit ? {
+        self_id: hit.id, self_recorded_at: new Date(hit.created_at).toISOString(), self_session: hit.session,
+      } : {}),
+      logs: canEdit || done || logOnly ? entries : [],
+    };
   };
 
   return {
@@ -184,19 +236,9 @@ async function getBackdatedRoster(pool, { schoolId, gradeFilter = null, checkDat
       classroom: s.classroom,
       vehicle_id: s.vehicle_id,
       plate_no: s.plate_no || null,
-      morning: {
-        enabled: !!s.morning_enabled,
-        done: !!s.morning_done,
-        ...leaveFor(s.id, 'morning'),
-        logs: live.get(`${s.id}:morning`) || [],
-      },
-      evening: {
-        enabled: !!s.evening_enabled,
-        done: !!s.evening_done,
-        ...leaveFor(s.id, 'evening'),
-        logs: live.get(`${s.id}:evening`) || [],
-      },
-    })),
+      morning: roundFor(s, 'morning'),
+      evening: roundFor(s, 'evening'),
+    })).filter(s => canEdit || s.morning.enabled || s.evening.enabled),
   };
 }
 
@@ -405,6 +447,7 @@ async function recordBackdatedCheck(pool, {
 
 module.exports = {
   BACKDATE_MAX_DAYS,
+  HISTORY_MAX_DAYS,
   TEACHER_DEFAULT_TIMES,
   TEACHER_STATUS,
   assertBackdateWindow,

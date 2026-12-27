@@ -31,6 +31,8 @@ function daysAgo(n) {
 const YESTERDAY = daysAgo(1);
 const EDGE      = daysAgo(7);
 const TOO_OLD   = daysAgo(8);
+const READ_EDGE = daysAgo(365);
+const EXPIRED   = daysAgo(366);
 const TODAY     = todayBangkok();
 
 let schoolToken = '';
@@ -46,7 +48,7 @@ async function login(creds) {
 
 async function clean(conn) {
   const ids = [TEST_STUDENT_ID, OTHER_STUDENT_ID, P2_STUDENT_ID];
-  const dates = [YESTERDAY, EDGE, TOO_OLD, TODAY];
+  const dates = [YESTERDAY, EDGE, TOO_OLD, READ_EDGE, EXPIRED, TODAY];
   await conn.query('DELETE FROM checkin_logs   WHERE student_id IN (?) AND check_date IN (?)', [ids, dates]);
   await conn.query('DELETE FROM daily_status   WHERE student_id IN (?) AND check_date IN (?)', [ids, dates]);
   await conn.query('DELETE FROM student_leaves WHERE student_id IN (?) AND leave_date IN (?)', [ids, dates]);
@@ -173,7 +175,10 @@ describe('POST /api/school/backdated-attendance — happy path', () => {
       .get(`/api/school/backdated-attendance?date=${YESTERDAY}`)
       .set('Authorization', `Bearer ${schoolToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ check_date: YESTERDAY, max_days: 7, max_date: YESTERDAY, min_date: EDGE });
+    expect(res.body.data).toMatchObject({
+      check_date: YESTERDAY, max_days: 365, max_date: YESTERDAY, min_date: READ_EDGE,
+      edit_max_days: 7, edit_min_date: EDGE, can_edit: true,
+    });
     const me = res.body.data.students.find(s => s.id === TEST_STUDENT_ID);
     expect(me.morning.done).toBe(true);
     expect(me.morning.logs).toEqual([expect.objectContaining({ status: 'CHECKED_IN', time: '07:15' })]);
@@ -196,6 +201,45 @@ describe('POST /api/school/backdated-attendance — happy path', () => {
     expect(me.morning.logs).toEqual([]);
 
     expect((await post({ time: '07:30' })).status).toBe(201);
+  });
+});
+
+describe('GET /api/school/backdated-attendance — history and scope', () => {
+  const roster = (date, token) => request(app)
+    .get(`/api/school/backdated-attendance?date=${date}`)
+    .set('Authorization', `Bearer ${token}`);
+
+  test.each([TOO_OLD, READ_EDGE])('%s: school and teacher see only their records and cannot write', async date => {
+    const conn = await db();
+    try {
+      for (const id of [TEST_STUDENT_ID, P2_STUDENT_ID, OTHER_STUDENT_ID]) {
+        await conn.query(
+          `INSERT INTO daily_status (check_date, student_id, vehicle_id, morning_done, morning_ts)
+           VALUES (?, ?, 'V-test000000ab', 1, ?)`, [date, id, `${date} 07:15:00`]);
+      }
+    } finally { await conn.end(); }
+    const school = await roster(date, schoolToken);
+    const teacher = await roster(date, teacherToken);
+    for (const res of [school, teacher]) {
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ check_date: date, can_edit: false, edit_min_date: EDGE });
+      const me = res.body.data.students.find(s => s.id === TEST_STUDENT_ID);
+      expect(me.morning).toMatchObject({ done: true, enabled: true, time: '07:15', logs: [] });
+      expect(me.evening.enabled).toBe(false);
+      expect(res.body.data.students.map(s => s.id)).not.toContain(OTHER_STUDENT_ID);
+    }
+    expect(school.body.data.students.map(s => s.id)).toContain(P2_STUDENT_ID);
+    expect(teacher.body.data.students.map(s => s.id)).not.toContain(P2_STUDENT_ID);
+    for (const token of [schoolToken, teacherToken]) {
+      expect((await post({ check_date: date, status: 'CHECKED_OUT', can_edit: true }, token)).status).toBe(400);
+    }
+  });
+
+  test('both scopes keep the seven-day edge and refuse dates beyond 365', async () => {
+    for (const token of [schoolToken, teacherToken]) {
+      expect((await roster(EDGE, token)).body.data.can_edit).toBe(true);
+      expect((await roster(EXPIRED, token)).status).toBe(400);
+    }
   });
 });
 
@@ -268,7 +312,7 @@ describe('POST /api/school/backdated-attendance — refusals', () => {
 
   test('GET outside the window → 400', async () => {
     const res = await request(app)
-      .get(`/api/school/backdated-attendance?date=${TOO_OLD}`)
+      .get(`/api/school/backdated-attendance?date=${EXPIRED}`)
       .set('Authorization', `Bearer ${schoolToken}`);
     expect(res.status).toBe(400);
   });

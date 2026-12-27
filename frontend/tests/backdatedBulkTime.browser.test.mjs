@@ -61,3 +61,97 @@ for (const teacher of [true, false]) for (const session of ['morning', 'evening'
     if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/backdated-${teacher ? 'grade' : 'school'}-${session}.png`, fullPage: true });
   } finally { await context.close(); }
 });
+
+for (const teacher of [true, false]) test(`history boundaries and actions for ${teacher ? 'grade' : 'school'}`, async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const writes = [], faults = [];
+  page.on('pageerror', e => faults.push(e.message));
+  await page.clock.setFixedTime(new Date('2026-12-27T01:00:00+07:00'));
+  await page.addInitScript(gradeTeacher => {
+    localStorage.setItem('access_token', 'synthetic');
+    localStorage.setItem('features', '{}');
+    localStorage.setItem('user', JSON.stringify({ id: 7, role: 'school', scope_id: 'TEST',
+      display_name: 'ทดสอบ', ...(gradeTeacher ? { gradeScope: 'ป.4' } : {}) }));
+  }, teacher);
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() !== 'GET' && url.pathname.includes('/school/')) writes.push(req.method());
+    let data = {};
+    if (url.pathname.endsWith('/backdated-attendance')) {
+      const date = url.searchParams.get('date');
+      const editable = date >= '2026-12-20' && date !== '2026-12-21';
+      const morning = { enabled: true, done: true, time: '07:45',
+        logs: [{ log_id: 101, status: 'CHECKED_IN', plate_no: 'TEST-BUS', time: '07:45', checked_at: `${date}T00:45:00Z` }] };
+      const evening = { enabled: true, done: true, time: '16:10', logs: [] };
+      const student = { id: 1, name: `ทดสอบ ${date}`, grade: 'ป.4', classroom: '1', morning, evening };
+      const self = { enabled: true, done: false, leave: 'SELF', logs: [] };
+      const noRide = { enabled: true, done: false, logs: [] };
+      data = {
+        check_date: date, max_days: 365, min_date: '2025-12-27', max_date: '2026-12-26',
+        edit_max_days: 7, edit_min_date: '2026-12-20', can_edit: editable,
+        students: date === '2025-12-28' ? [] : [
+          student,
+          { ...student, id: 2, name: 'ทดสอบเดินทางเอง', morning: self, evening: self },
+          { ...student, id: 3, name: 'ทดสอบลา', morning: { ...noRide, leave: 'LEAVE' }, evening: { ...noRide, leave: 'LEAVE' } },
+          ...(!editable ? [{ ...student, id: 5, name: 'ทดสอบขาดผลสรุป',
+            morning: { ...morning, done: false, unconfirmed: true, logs: [{ log_id: 105, status: 'CHECKED_IN', time: '08:22' }] },
+            evening: { ...noRide, enabled: false } }] : []),
+          ...(editable ? [{ ...student, id: 4, name: 'ทดสอบยังไม่เช็ก', morning: noRide, evening: noRide }] : []),
+        ],
+      };
+    }
+    await route.fulfill({ json: { success: true, data } });
+  });
+  try {
+    await page.goto(`${base}/school/backdated-attendance`);
+    const field = page.getByLabel('วันที่', { exact: true });
+    const bulk = page.getByRole('button', { name: 'ปรับเวลาเช็กชื่อทั้งสายชั้น / ห้อง' });
+    const notice = page.getByText('ข้อมูลย้อนหลังสำหรับตรวจสอบเท่านั้น ไม่สามารถแก้ไขได้', { exact: true });
+    async function select(date) {
+      await field.fill(date);
+      await page.getByText(`ทดสอบ ${date}`, { exact: true }).waitFor();
+    }
+    async function checkReadOnly() {
+      await notice.waitFor();
+      assert.equal(await page.getByRole('button', { name: /^(บันทึก|ยกเลิก|ปรับเวลา)/ }).count(), 0);
+      assert.equal(await page.locator('[role=dialog],[role=alertdialog]').count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    }
+    await bulk.waitFor();
+    assert.equal(await field.getAttribute('min'), '2025-12-27');
+    assert.equal(await field.getAttribute('max'), '2026-12-26');
+    await select('2026-12-20'); // day 7
+    assert.equal(await notice.count(), 0);
+    assert.ok(await page.getByRole('button', { name: /^บันทึก/ }).count() > 0);
+    assert.equal(await page.getByRole('button', { name: 'ยกเลิก', exact: true }).count(), teacher ? 0 : 1);
+    if (!teacher) await page.getByLabel('สายชั้นที่ต้องการปรับเวลา').selectOption('ป.4');
+    assert.equal(await bulk.isEnabled(), true);
+    await select('2026-12-19'); // day 8
+    await checkReadOnly();
+    assert.equal(await page.getByText('รับขึ้นรถ 07:45 น.', { exact: true }).count(), 1);
+    assert.equal(await page.getByText(/TEST-BUS/).count(), 1);
+    assert.equal(await page.getByText(/พบประวัติแต่ไม่มีผลสรุปประจำวัน/).count(), 1);
+    assert.equal(await page.getByText(/พบการเช็กชื่อขึ้นรถ 1 คน/).count(), 1);
+    assert.equal(await page.getByText('มาเอง', { exact: true }).count(), 1);
+    assert.equal(await page.getByText('ลา', { exact: true }).count(), 1);
+    await page.getByRole('radio', { name: 'รอบเย็น' }).click();
+    await select('2025-12-27'); // day 365
+    await checkReadOnly();
+    assert.equal(await page.getByText('บันทึกแล้ว 16:10 น.', { exact: true }).count(), 1);
+    assert.equal(await page.getByText('กลับเอง', { exact: true }).count(), 1);
+    await field.fill('2025-12-28');
+    await page.getByText('ไม่พบรายการย้อนหลังตามเงื่อนไขที่เลือก').waitFor();
+    await checkReadOnly();
+    assert.equal(await page.getByText('0/0 คน').count(), 0);
+    await select('2026-12-21'); // explicit server denial even inside the window
+    await checkReadOnly();
+    await select('2026-12-20');
+    await bulk.waitFor();
+    assert.equal(await notice.count(), 0);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(faults, []);
+  } finally { await context.close(); }
+});

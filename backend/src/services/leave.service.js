@@ -148,7 +148,7 @@ async function cancelLeave(leaveId, userId, vehicleId) {
  * @param {number} userId    - users.id of the canceller
  * @param {string} schoolId  - the canceller's school scope
  */
-async function cancelLeaveBySchool(leaveId, userId, schoolId, { gradeScope = null } = {}) {
+async function cancelLeaveBySchool(leaveId, userId, schoolId, { gradeScope = null, userRole = 'school' } = {}) {
   const [[row]] = await pool.query(
     `SELECT sl.id, sl.leave_date, sl.session, sl.reported_by, s.grade FROM student_leaves sl
        JOIN students s ON s.id = sl.student_id
@@ -180,6 +180,14 @@ async function cancelLeaveBySchool(leaveId, userId, schoolId, { gradeScope = nul
       const err = new Error('ครูประจำสายชั้นยกเลิกได้เฉพาะการลาที่ตนเองบันทึก — รายการที่ผู้ปกครองหรือคนขับแจ้งให้บัญชีโรงเรียนยกเลิก');
       err.statusCode = 403;
       throw err;
+    }
+  } else if (userRole !== 'admin') {
+    // Schools can still cancel planned leave. Historical cancellations
+    // change attendance and must respect the same window as corrections.
+    const day = toBangkokDate(row.leave_date);
+    const now = new Date();
+    if (!day || day < todayBangkok(now)) {
+      require('./backdatedAttendance.service').assertBackdateWindow(day, now);
     }
   }
   await pool.query(

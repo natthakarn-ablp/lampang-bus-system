@@ -87,13 +87,21 @@ describe('grade-teacher-03 — DELETE /school/leaves/:id', () => {
     expect(updateCalls()).toHaveLength(0);
   });
 
-  test('full-school account keeps its unrestricted cancel', async () => {
+  test('full-school account can cancel a leave reported today by another account', async () => {
     answer([
-      ['FROM student_leaves sl', leaveRow({ grade: 'ม.3', leave_date: '2026-01-05', session: 'both', reported_by: 99 })],
+      ['FROM student_leaves sl', leaveRow({ grade: 'ม.3', session: 'both', reported_by: 99 })],
       ['UPDATE student_leaves', [{ affectedRows: 1 }]],
     ]);
     const res = await request(app).delete('/api/school/leaves/55').set('x-full-school', '1');
     expect(res.status).toBe(200);
+  });
+
+  test('full-school account cannot cancel a leave from eight days ago', async () => {
+    const past = todayBangkok(new Date(Date.now() - 8 * 86400000));
+    answer([['FROM student_leaves sl', leaveRow({ leave_date: past })]]);
+    const res = await request(app).delete('/api/school/leaves/55').set('x-full-school', '1');
+    expect(res.status).toBe(400);
+    expect(updateCalls()).toHaveLength(0);
   });
 });
 

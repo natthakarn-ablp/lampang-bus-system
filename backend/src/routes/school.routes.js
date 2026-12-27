@@ -944,7 +944,9 @@ router.delete('/leaves/:id', async (req, res, next) => {
     if (!schoolId) return sendError(res, req.user.role === 'admin' ? 'กรุณาระบุ school_id' : 'ไม่พบข้อมูลโรงเรียน', [], req.user.role === 'admin' ? 400 : 403);
     const id = readIdParam(req, res, 'id');
     if (id === null) return;
-    const result = await leaveSvc.cancelLeaveBySchool(id, req.user.id, schoolId, { gradeScope: teacherGradeScope(req) });
+    const result = await leaveSvc.cancelLeaveBySchool(id, req.user.id, schoolId, {
+      gradeScope: teacherGradeScope(req), userRole: req.user.role,
+    });
     return sendSuccess(res, result, 'ยกเลิกการลาสำเร็จ');
   } catch (err) { next(err); }
 });
@@ -3344,8 +3346,8 @@ router.post('/checkin/:logId/void', requireFullSchoolScope, async (req, res, nex
 });
 
 // ─── Backdated attendance (เช็คชื่อย้อนหลัง) ──────────────────────────────────
-// A school account records a missed check for one of the last
-// BACKDATE_MAX_DAYS days. school_id comes from the token (resolveSchoolId); a
+// School accounts can read 365 past days and correct the last seven.
+// school_id comes from the token (resolveSchoolId); a
 // grade teacher is limited to their own grade (gradeScope from the token). The
 // service re-checks school and grade under the student row lock.
 // A wrong backdated row is reversed with POST /checkin/:logId/void above.

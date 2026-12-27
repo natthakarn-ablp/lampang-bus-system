@@ -15,8 +15,8 @@ import { attendanceGrade, groupTeacherClassrooms } from '../../utils/classroomAt
 import AttendanceBulkTimeDialog from './AttendanceBulkTimeDialog';
 
 /**
- * เช็กชื่อย้อนหลัง — a school account records a missed check for one of the
- * last 7 days (the backend enforces the window, the scope and the reason).
+ * เช็กชื่อย้อนหลัง — view up to 365 days, record only in the last 7 days.
+ * The backend enforces both windows, the account scope and the reason.
  * Parents are NOT notified for a past day.
  *
  * A grade teacher sees only their grade and records only what a teacher
@@ -28,6 +28,8 @@ import AttendanceBulkTimeDialog from './AttendanceBulkTimeDialog';
 // Pre-filled times. The two teacher actions come from the server
 // (default_times: มา 07:00 / กลับ 16:00); the other two sit either side.
 const FALLBACK_TIMES = { morning: '07:00', evening: '16:00' };
+const HISTORY_DAYS = 365;
+const EDIT_DAYS = 7;
 function defaultTime(session, status, defaults = FALLBACK_TIMES) {
   if (session === 'morning') return status === 'CHECKED_OUT' ? defaults.morning : '06:30';
   return status === 'CHECKED_IN' ? defaults.evening : '16:45';
@@ -58,6 +60,10 @@ function thaiDate(ymd) {
   return new Date(`${ymd}T00:00:00+07:00`).toLocaleDateString('th-TH', {
     timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
+}
+
+function roundPlate(student, session) {
+  return student[session].logs?.at(-1)?.plate_no || student.plate_no || '';
 }
 
 export default function BackdatedAttendance() {
@@ -98,9 +104,17 @@ export default function BackdatedAttendance() {
   useEffect(() => { load(); return () => { requestSeq.current++; }; }, [load]);
 
   const currentData = data?.check_date === date ? data : null;
+  const minDate = data?.min_date || shiftDate(bangkokToday(), -HISTORY_DAYS);
+  const maxDate = data?.max_date || shiftDate(bangkokToday(), -1);
+  // An older response has only the date-picker limits. Never infer write
+  // permission from its minimum, since the picker now covers a full year.
+  const editMinDate = currentData?.edit_min_date || shiftDate(maxDate, 1 - EDIT_DAYS);
+  const canEdit = !!currentData && !loading && !error && date >= editMinDate && date <= maxDate
+    && (currentData.can_edit ?? true);
   const grades = [...new Set((currentData?.students || []).map(s => attendanceGrade(s.grade)))];
+  if (selectedGrade && !grades.includes(selectedGrade)) grades.push(selectedGrade);
   const activeGrade = teacher ? attendanceGrade(getGradeScope(user)) : selectedGrade;
-  const bulkRooms = useMemo(() => groupTeacherClassrooms([{ students: (currentData?.students || [])
+  const bulkRooms = useMemo(() => !canEdit ? [] : groupTeacherClassrooms([{ students: (currentData.students || [])
     .filter(s => s[session]?.enabled && attendanceGrade(s.grade) === activeGrade)
     .map(s => {
       const round = s[session];
@@ -108,10 +122,8 @@ export default function BackdatedAttendance() {
       return { ...s, on_leave: round.leave === 'LEAVE', self_travel: round.leave === 'SELF',
         self_id: round.self_session === session ? round.self_id : null, self_recorded_at: round.self_recorded_at,
         log_id: latest?.log_id, checked_at: latest?.checked_at };
-    }) }]), [currentData, session, activeGrade]);
+    }) }]), [canEdit, currentData, session, activeGrade]);
 
-  const minDate = data?.min_date || shiftDate(bangkokToday(), -7);
-  const maxDate = data?.max_date || shiftDate(bangkokToday(), -1);
   const meta = SESSION_META[session];
 
   const rows = useMemo(() => {
@@ -120,26 +132,32 @@ export default function BackdatedAttendance() {
     const q = filter.trim().toLowerCase();
     if (!q) return list;
     return list.filter(s =>
-      `${s.name} ${s.grade || ''} ${s.classroom || ''} ${s.plate_no || ''}`.toLowerCase().includes(q));
-  }, [currentData, filter, meta.enabledKey, activeGrade]);
+      `${s.name} ${s.grade || ''} ${s.classroom || ''} ${roundPlate(s, session)}`.toLowerCase().includes(q));
+  }, [currentData, filter, meta.enabledKey, activeGrade, session]);
 
-  const doneCount = rows.filter(s => s[session].done).length;
+  const doneCount = rows.filter(s => s[session].done && (canEdit || !s[session].leave)).length;
 
   return (
     <PageTransition>
       <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-5">
       <PageHeader
         title="เช็กชื่อย้อนหลัง"
-        subtitle={`บันทึกการขึ้น-ลงรถที่ตกหล่นย้อนหลังได้ไม่เกิน ${data?.max_days ?? 7} วัน การบันทึกใหม่ต้องระบุเวลาและเหตุผล ส่วนปรับเวลารวมไม่ต้องระบุเหตุผล`}
+        subtitle={`ดูย้อนหลังได้ ${data?.max_days ?? HISTORY_DAYS} วัน เพิ่มและแก้ไขได้เฉพาะ ${data?.edit_max_days ?? EDIT_DAYS} วันที่ผ่านมา ตามสิทธิ์ของคุณ`}
         icon={History}
       />
 
-      <AlertBanner variant="info" title="ข้อควรทราบ">
-        รายการย้อนหลังจะไม่ส่งแจ้งเตือน LINE ถึงผู้ปกครอง และถูกเก็บในประวัติพร้อมผู้บันทึก · การปรับเวลารวมเก็บเวลาเดิมและเวลาใหม่อัตโนมัติ
-        {teacher
-          ? ' · รายการของวันนี้ให้ใช้หน้า “เช็กชื่อวันนี้” · หากบันทึกผิด แจ้งบัญชีโรงเรียนให้ยกเลิกรายการ'
-          : ' · รายการของวันนี้ให้ใช้ปุ่ม “ยืนยันแทนคนขับ” ที่หน้าแรก'}
-      </AlertBanner>
+      {currentData && !loading && (canEdit ? (
+        <AlertBanner variant="info" title="ข้อควรทราบ">
+          บันทึกใหม่ให้ระบุเวลาและเหตุผล ส่วนการปรับเวลารวมไม่ต้องระบุเหตุผล ระบบเก็บประวัติผู้บันทึกและเวลาเดิมโดยไม่ส่ง LINE ถึงผู้ปกครอง
+          {teacher
+            ? ' · วันนี้ให้ใช้หน้า “เช็กชื่อวันนี้” หากบันทึกผิดให้แจ้งบัญชีโรงเรียนเพื่อยกเลิก'
+            : ' · วันนี้ให้ใช้ปุ่ม “ยืนยันแทนคนขับ” ที่หน้าแรก'}
+        </AlertBanner>
+      ) : (
+        <AlertBanner variant="info" title="ข้อมูลย้อนหลังสำหรับตรวจสอบเท่านั้น ไม่สามารถแก้ไขได้">
+          แสดงข้อมูลตามสิทธิ์และทะเบียนนักเรียนปัจจุบัน หากไม่พบรายการ ไม่ได้หมายความว่านักเรียนขาดเรียน
+        </AlertBanner>
+      ))}
 
       <AppCard>
         <fieldset disabled={bulkTime || !!recordFor || !!voidFor}>
@@ -166,34 +184,39 @@ export default function BackdatedAttendance() {
             placeholder: 'ค้นหาจากชื่อ / ชั้น / ทะเบียนรถ',
             label: 'ค้นหานักเรียน',
           }}
-          count={data ? rows.length : undefined}
+          count={currentData && !loading ? rows.length : undefined}
           countLabel="คน"
           onClear={() => setFilter('')}
         />
-        {!teacher && <FormField label="สายชั้นที่ต้องการปรับเวลา" className="mt-3">
+        {!teacher && <FormField label={canEdit ? 'สายชั้นที่ต้องการปรับเวลา' : 'สายชั้น'} className="mt-3">
           {props => <select {...props} value={selectedGrade} onChange={e => setSelectedGrade(e.target.value)}
             className="focus-ring w-full min-h-[44px] px-3 rounded-lg border border-surface-border bg-surface-raised text-base text-ink">
-            <option value="">ทุกสายชั้น (เลือกสายชั้นก่อนปรับเวลารวม)</option>
+            <option value="">{canEdit ? 'ทุกสายชั้น (เลือกสายชั้นก่อนปรับเวลารวม)' : 'ทุกสายชั้น'}</option>
             {grades.map(grade => <option key={grade} value={grade}>{grade}</option>)}
           </select>}
         </FormField>}
-        <button type="button" onClick={() => setBulkTime(true)}
-          disabled={loading || !!error || !currentData || !activeGrade || !bulkRooms.length || !!filter.trim()}
-          className="focus-ring mt-3 min-h-[44px] px-4 rounded-lg border border-brand-700 text-brand-700 text-sm font-semibold disabled:opacity-60">
-          ปรับเวลาเช็กชื่อทั้งสายชั้น / ห้อง
-        </button>
-        {filter.trim() && <p className="text-sm text-ink-muted mt-2">ล้างคำค้นหาก่อนปรับเวลาทั้งสายชั้น / ห้อง</p>}
+        {canEdit && <>
+          <button type="button" onClick={() => setBulkTime(true)}
+            disabled={!activeGrade || !bulkRooms.length || !!filter.trim()}
+            className="focus-ring mt-3 min-h-[44px] px-4 rounded-lg border border-brand-700 text-brand-700 text-sm font-semibold disabled:opacity-60">
+            ปรับเวลาเช็กชื่อทั้งสายชั้น / ห้อง
+          </button>
+          {filter.trim() && <p className="text-sm text-ink-muted mt-2">ล้างคำค้นหาก่อนปรับเวลาทั้งสายชั้น / ห้อง</p>}
+        </>}
         </fieldset>
         <p className="text-sm text-ink mt-3">
           {thaiDate(date)} · {meta.label}
-          {data && <span className="text-ink-muted"> · บันทึกแล้ว <span className="tabular-nums">{doneCount}/{rows.length}</span> คน</span>}
+          {currentData && !loading && rows.length > 0 && <span className="text-ink-muted">
+            {canEdit ? ` · บันทึกแล้ว ${doneCount}/${rows.length} คน`
+              : doneCount ? ` · พบการเช็กชื่อขึ้นรถ ${doneCount} คน` : ' · ไม่พบการเช็กชื่อขึ้นรถ'}
+          </span>}
         </p>
       </AppCard>
 
       <div>
         {loading || (!currentData && !error) ? <LoadingState />
           : error ? <ErrorState message={error} onRetry={load} />
-          : rows.length === 0 ? <EmptyState title="ไม่พบนักเรียนที่ใช้บริการรอบนี้" />
+          : rows.length === 0 ? <EmptyState title={canEdit ? 'ไม่พบนักเรียนที่ใช้บริการรอบนี้' : 'ไม่พบรายการย้อนหลังตามเงื่อนไขที่เลือก'} />
           : (
             <AppCard className="p-0 overflow-hidden">
               <ul className="divide-y divide-surface-border">
@@ -204,8 +227,8 @@ export default function BackdatedAttendance() {
                     session={session}
                     meta={meta}
                     teacher={teacher}
-                    onRecord={status => setRecordFor({ student: s, status })}
-                    onVoid={teacher ? null : log => setVoidFor({ student: s, log })}
+                    onRecord={canEdit ? status => setRecordFor({ student: s, status }) : null}
+                    onVoid={canEdit && !teacher ? log => setVoidFor({ student: s, log }) : null}
                   />
                 ))}
               </ul>
@@ -213,7 +236,7 @@ export default function BackdatedAttendance() {
           )}
       </div>
 
-      {recordFor && (
+      {canEdit && recordFor && (
         <RecordDialog
           date={date}
           session={session}
@@ -224,9 +247,9 @@ export default function BackdatedAttendance() {
           onSaved={() => { setRecordFor(null); toast?.success?.('บันทึกการเช็กชื่อย้อนหลังแล้ว'); load(); }}
         />
       )}
-      {bulkTime && currentData && <AttendanceBulkTimeDialog rooms={bulkRooms} grade={activeGrade} session={session} checkDate={date}
+      {canEdit && bulkTime && <AttendanceBulkTimeDialog rooms={bulkRooms} grade={activeGrade} session={session} checkDate={date}
         onClose={() => setBulkTime(false)} onSaved={load} />}
-      {voidFor && (
+      {canEdit && !teacher && voidFor && (
         <VoidDialog
           {...voidFor}
           meta={meta}
@@ -251,8 +274,13 @@ function StudentRow({ student, session, meta, teacher, onRecord, onVoid }) {
         <p className="text-sm font-medium text-ink truncate">{student.name}</p>
         <p className="text-xs text-ink-muted truncate">
           {formatGradeClass(student.grade, student.classroom, '')}
-          {student.plate_no ? ` · ${student.plate_no}` : ''}
+          {roundPlate(student, session) && ` · ${roundPlate(student, session)}`}
         </p>
+        {!onRecord && (s.unconfirmed || (s.done && s.leave)) && (
+          <p className="text-xs text-ink-muted">
+            {s.unconfirmed ? 'พบประวัติแต่ไม่มีผลสรุปประจำวัน' : 'พบสถานะซ้อนกัน'} · ไม่รวมในยอดขึ้นรถ
+          </p>
+        )}
         {logs.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mt-1.5">
             {logs.map(l => (
@@ -276,7 +304,11 @@ function StudentRow({ student, session, meta, teacher, onRecord, onVoid }) {
       </div>
       <div className="flex flex-wrap gap-2 shrink-0">
         {s.leave ? (
-          <StatusBadge variant="neutral" size="sm">{s.leave === 'SELF' ? 'เดินทางเอง' : 'ลา'}</StatusBadge>
+          <StatusBadge variant="neutral" size="sm">{s.leave === 'SELF' ? (session === 'morning' ? 'มาเอง' : 'กลับเอง') : 'ลา'}</StatusBadge>
+        ) : !onRecord ? (
+          !logs.length && <StatusBadge variant={s.done ? 'success' : 'neutral'} size="sm">
+            {s.done ? `บันทึกแล้ว${s.time ? ` ${s.time} น.` : ''}` : 'ไม่พบรายการ'}
+          </StatusBadge>
         ) : teacher ? (
           // Morning arrival is the last step of the morning run; evening
           // boarding cannot follow a drop-off already recorded.

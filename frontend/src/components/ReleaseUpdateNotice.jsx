@@ -32,7 +32,10 @@ export default function ReleaseUpdateNotice({ role, gradeScope = null, className
         <ReleaseVersion className="text-ink-muted" />
         <section aria-label="ปรับปรุงการใช้งานรุ่นใหม่" className="space-y-2">
           <h2 className="font-semibold">สิ่งที่เปลี่ยนในรุ่นนี้</h2>
-          {role === 'school' && <p>เปิด <Link to="/school/backdated-attendance" className="focus-ring font-semibold underline">เช็กชื่อย้อนหลัง</Link> แล้วเลือกวันที่และรอบ ดูข้อมูล{gradeScope ? 'ในสายชั้นที่รับผิดชอบ' : 'ของโรงเรียน'}ได้ 365 วัน เพิ่ม แก้เวลา หรือยกเลิกได้ตามสิทธิ์เดิมเฉพาะ 7 วันย้อนหลัง วันที่ 8–365 ดูได้อย่างเดียว</p>}
+          {role === 'school' && <>
+            <p>เลือกวันที่และรอบเพื่อดูข้อมูล{gradeScope ? 'ในสายชั้นที่รับผิดชอบ' : 'ของโรงเรียน'}ย้อนหลังได้ 365 วัน เพิ่ม แก้เวลา หรือยกเลิกได้ตามสิทธิ์เดิมเฉพาะ 7 วันย้อนหลัง วันที่ 8–365 ดูได้อย่างเดียว</p>
+            <Link to="/school/backdated-attendance" className="focus-ring inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 font-semibold text-white hover:bg-brand-800">ไปหน้าเช็กชื่อย้อนหลัง</Link>
+          </>}
           <h3 className="font-semibold">การเปลี่ยนแปลงจากรุ่นก่อน</h3>
           <p>รุ่น 2.2.0: เพิ่มประวัติการอัปเดตและวิธีแจ้งปัญหาในเมนูบัญชี หน้าตรวจรถจะหยุดและแจ้งบัญชีที่มีปัญหาตั้งแต่เปิดหน้า ส่วนหน้านโยบายแยกสิ่งที่รอหน่วยงานยืนยันชัดเจนขึ้น</p>
           <Link to="/updates" className="focus-ring inline-flex items-center min-h-[44px] px-3 rounded-lg border border-brand-200 font-semibold text-brand-700">อ่านประวัติการอัปเดตทั้งหมด</Link>
